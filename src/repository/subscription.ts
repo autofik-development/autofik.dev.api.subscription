@@ -1,71 +1,75 @@
 import { Injectable } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { InjectRepository } from '@nestjs/typeorm';
 import {
   CreateSubscriptionInput,
   Subscription,
+  SubscriptionEntity,
   UpdateSubscriptionInput,
 } from '../domain/entities/subscription';
+import { Repository } from 'typeorm';
 
 @Injectable()
 export class SubscriptionRepository {
-  private readonly subscriptions: Subscription[] = [];
+  constructor(
+    @InjectRepository(SubscriptionEntity)
+    private readonly repository: Repository<SubscriptionEntity>,
+  ) {}
 
-  findAll(): Subscription[] {
-    return [...this.subscriptions];
+  async findAll(): Promise<Subscription[]> {
+    const subscriptions = await this.repository.find();
+    return subscriptions.map((subscription) => this.toDomain(subscription));
   }
 
-  findById(id: string): Subscription | undefined {
-    return this.subscriptions.find((subscription) => subscription.id === id);
+  async findById(id: string): Promise<Subscription | undefined> {
+    const subscription = await this.repository.findOne({ where: { id } });
+    return subscription ? this.toDomain(subscription) : undefined;
   }
 
-  create(input: CreateSubscriptionInput): Subscription {
-    const now = new Date().toISOString();
-
-    const subscription: Subscription = {
-      id: randomUUID(),
+  async create(input: CreateSubscriptionInput): Promise<Subscription> {
+    const subscription = this.repository.create({
       customerName: input.customerName,
       customerEmail: input.customerEmail,
       plan: input.plan,
       status: input.status ?? 'active',
-      createdAt: now,
-      updatedAt: now,
-    };
+    });
 
-    this.subscriptions.push(subscription);
-
-    return subscription;
+    const savedSubscription = await this.repository.save(subscription);
+    return this.toDomain(savedSubscription);
   }
 
-  update(id: string, input: UpdateSubscriptionInput): Subscription | undefined {
-    const subscription = this.findById(id);
+  async update(
+    id: string,
+    input: UpdateSubscriptionInput,
+  ): Promise<Subscription | undefined> {
+    const subscription = await this.repository.findOne({ where: { id } });
 
     if (!subscription) {
       return undefined;
     }
 
-    const updatedSubscription: Subscription = {
+    const updatedSubscription = this.repository.merge(subscription, {
       ...subscription,
       ...input,
-      updatedAt: new Date().toISOString(),
-    };
+    });
 
-    const index = this.subscriptions.findIndex(
-      (item) => item.id === subscription.id,
-    );
-
-    this.subscriptions[index] = updatedSubscription;
-
-    return updatedSubscription;
+    const savedSubscription = await this.repository.save(updatedSubscription);
+    return this.toDomain(savedSubscription);
   }
 
-  delete(id: string): boolean {
-    const index = this.subscriptions.findIndex((item) => item.id === id);
+  async delete(id: string): Promise<boolean> {
+    const result = await this.repository.delete({ id });
+    return Boolean(result.affected);
+  }
 
-    if (index === -1) {
-      return false;
-    }
-
-    this.subscriptions.splice(index, 1);
-    return true;
+  private toDomain(subscription: SubscriptionEntity): Subscription {
+    return {
+      id: subscription.id,
+      customerName: subscription.customerName,
+      customerEmail: subscription.customerEmail,
+      plan: subscription.plan,
+      status: subscription.status,
+      createdAt: subscription.createdAt.toISOString(),
+      updatedAt: subscription.updatedAt.toISOString(),
+    };
   }
 }

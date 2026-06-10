@@ -10,16 +10,16 @@ import { SubscriptionRepository } from '../repository/subscription';
 export class SubscriptionService {
   constructor(private readonly subscriptionRepository: SubscriptionRepository) {}
 
-  create(input: CreateSubscriptionInput): Subscription {
+  async create(input: CreateSubscriptionInput): Promise<Subscription> {
     return this.subscriptionRepository.create(input);
   }
 
-  findAll(): Subscription[] {
+  async findAll(): Promise<Subscription[]> {
     return this.subscriptionRepository.findAll();
   }
 
-  findOne(id: string): Subscription {
-    const subscription = this.subscriptionRepository.findById(id);
+  async findOne(id: string): Promise<Subscription> {
+    const subscription = await this.subscriptionRepository.findById(id);
 
     if (!subscription) {
       throw new NotFoundException(`Subscription with id ${id} not found`);
@@ -28,8 +28,8 @@ export class SubscriptionService {
     return subscription;
   }
 
-  update(id: string, input: UpdateSubscriptionInput): Subscription {
-    const subscription = this.subscriptionRepository.update(id, input);
+  async update(id: string, input: UpdateSubscriptionInput): Promise<Subscription> {
+    const subscription = await this.subscriptionRepository.update(id, input);
 
     if (!subscription) {
       throw new NotFoundException(`Subscription with id ${id} not found`);
@@ -38,8 +38,8 @@ export class SubscriptionService {
     return subscription;
   }
 
-  remove(id: string): { message: string } {
-    const removed = this.subscriptionRepository.delete(id);
+  async remove(id: string): Promise<{ message: string }> {
+    const removed = await this.subscriptionRepository.delete(id);
 
     if (!removed) {
       throw new NotFoundException(`Subscription with id ${id} not found`);
