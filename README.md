@@ -6,7 +6,7 @@ NestJS REST API for managing subscriptions with a repository-pattern flow.
 
 This project exposes a simple subscription CRUD API. The current codebase keeps the repository layer in-memory, so it is easy to understand and test locally.
 
-The current codebase is wired for Postgres through TypeORM.
+The current codebase is wired for MongoDB through TypeORM.
 
 ## Project Structure
 
@@ -15,7 +15,7 @@ src/
   app.module.ts
   main.ts
   config/
-    postgresConfig.ts
+    mongodbConfig.ts
     redisConfig.ts
   controller/
     subscription.ts
@@ -32,8 +32,8 @@ src/
 
 - Repository pattern separation for controller, service, and repository
 - REST CRUD routes for subscriptions
-- PostgreSQL and Redis config helpers in `src/config`
-- TypeORM repository implementation backed by Postgres
+- MongoDB and Redis config helpers in `src/config`
+- TypeORM repository implementation backed by MongoDB
 
 ## Environment Variables
 
@@ -43,11 +43,8 @@ Create a `.env` file from `.env.example`.
 NODE_ENV=development
 PORT=3000
 
-POSTGRES_HOST=localhost
-POSTGRES_PORT=5432
-POSTGRES_USER=postgres
-POSTGRES_PASSWORD=postgres
-POSTGRES_DATABASE=autofik_subscription
+MONGODB_URI=mongodb://localhost:27017
+MONGODB_DATABASE=autofik_subscription
 
 REDIS_HOST=localhost
 REDIS_PORT=6379
@@ -85,5 +82,5 @@ npm run start:dev
 
 ## Notes
 
-- Subscription data is stored in Postgres.
+- Subscription data is stored in MongoDB.
 - The repository uses TypeORM, so schema synchronization is enabled for local development.

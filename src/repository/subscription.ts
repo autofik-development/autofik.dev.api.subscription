@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { ObjectId } from 'mongodb';
 import {
   CreateSubscriptionInput,
   Subscription,
@@ -21,7 +22,9 @@ export class SubscriptionRepository {
   }
 
   async findById(id: string): Promise<Subscription | undefined> {
-    const subscription = await this.repository.findOne({ where: { id } });
+    const subscription = await this.repository.findOne({
+      where: { id: new ObjectId(id) },
+    });
     return subscription ? this.toDomain(subscription) : undefined;
   }
 
@@ -41,7 +44,9 @@ export class SubscriptionRepository {
     id: string,
     input: UpdateSubscriptionInput,
   ): Promise<Subscription | undefined> {
-    const subscription = await this.repository.findOne({ where: { id } });
+    const subscription = await this.repository.findOne({
+      where: { id: new ObjectId(id) },
+    });
 
     if (!subscription) {
       return undefined;
@@ -57,13 +62,13 @@ export class SubscriptionRepository {
   }
 
   async delete(id: string): Promise<boolean> {
-    const result = await this.repository.delete({ id });
+    const result = await this.repository.delete({ id: new ObjectId(id) });
     return Boolean(result.affected);
   }
 
   private toDomain(subscription: SubscriptionEntity): Subscription {
     return {
-      id: subscription.id,
+      id: subscription.id.toHexString(),
       customerName: subscription.customerName,
       customerEmail: subscription.customerEmail,
       plan: subscription.plan,

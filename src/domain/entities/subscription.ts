@@ -1,11 +1,18 @@
-import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
+import { ObjectId } from 'mongodb';
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  ObjectIdColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
 export type SubscriptionStatus = 'active' | 'inactive' | 'canceled';
 
 @Entity('subscriptions')
 export class SubscriptionEntity {
-  @PrimaryGeneratedColumn('uuid')
-  id!: string;
+  @ObjectIdColumn()
+  id!: ObjectId;
 
   @Column()
   customerName!: string;
