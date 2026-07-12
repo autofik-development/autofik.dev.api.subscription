@@ -2,7 +2,8 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { mongodbConfig } from './config/mongodbConfig';
 import { SubscriptionController } from './controller/subscription';
-import { SubscriptionEntity } from './domain/entities/subscription';
+import { SubscriptionEntity } from './entities/subscription';
+import { RedisModule } from './redis/redis.module';
 import { SubscriptionRepository } from './repository/subscription';
 import { SubscriptionService } from './service/subscription';
 
@@ -10,6 +11,7 @@ import { SubscriptionService } from './service/subscription';
   imports: [
     TypeOrmModule.forRoot(mongodbConfig()),
     TypeOrmModule.forFeature([SubscriptionEntity]),
+    RedisModule,
   ],
   controllers: [SubscriptionController],
   providers: [SubscriptionRepository, SubscriptionService],

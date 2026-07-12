@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/commo
 import type {
   CreateSubscriptionInput,
   UpdateSubscriptionInput,
-} from '../domain/entities/subscription';
+} from '../entities/subscription';
 import { SubscriptionService } from '../service/subscription';
 
 @Controller('subscriptions')
