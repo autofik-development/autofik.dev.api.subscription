@@ -4,7 +4,7 @@ import {
   Subscription,
   UpdateSubscriptionInput,
 } from '../entities/subscription';
-import { RedisService } from '../redis/redis.service';
+import { RedisService } from '../utils/redisUtils';
 import { SubscriptionRepository } from '../repository/subscription';
 
 const CACHE_TTL_SECONDS = 60;
