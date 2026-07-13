@@ -6,7 +6,7 @@ import {
   Subscription,
   SubscriptionEntity,
   UpdateSubscriptionInput,
-} from '../domain/entities/subscription';
+} from '../entities/subscription';
 import { Repository } from 'typeorm';
 
 @Injectable()
