@@ -1,19 +1,40 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { mongodbConfig } from './config/mongodbConfig';
-import { SubscriptionController } from './controller/subscription';
-import { SubscriptionEntity } from './entities/subscription';
+import {
+  AdminSubscriptionController,
+  PaymentController,
+  SubscriptionController,
+} from './controller/subscription';
+import {
+  PaymentTransactionEntity,
+  SubscriptionEntity,
+} from './entities/subscription';
 import { RedisModule } from './utils/redis.module';
+import { S3Service } from './utils/s3Utils';
 import { SubscriptionRepository } from './repository/subscription';
+import { MedusaPlanService } from './service/medusaPlan';
 import { SubscriptionService } from './service/subscription';
 
 @Module({
   imports: [
     TypeOrmModule.forRoot(mongodbConfig()),
-    TypeOrmModule.forFeature([SubscriptionEntity]),
+    TypeOrmModule.forFeature([
+      SubscriptionEntity,
+      PaymentTransactionEntity,
+    ]),
     RedisModule,
   ],
-  controllers: [SubscriptionController],
-  providers: [SubscriptionRepository, SubscriptionService],
+  controllers: [
+    SubscriptionController,
+    PaymentController,
+    AdminSubscriptionController,
+  ],
+  providers: [
+    SubscriptionRepository,
+    MedusaPlanService,
+    SubscriptionService,
+    S3Service,
+  ],
 })
 export class AppModule {}
