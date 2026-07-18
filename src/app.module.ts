@@ -6,6 +6,7 @@ import {
   PaymentController,
   SubscriptionController,
 } from './controller/subscription';
+import { HealthController } from './controller/health';
 import {
   PaymentTransactionEntity,
   SubscriptionEntity,
@@ -29,6 +30,7 @@ import { SubscriptionService } from './service/subscription';
     SubscriptionController,
     PaymentController,
     AdminSubscriptionController,
+    HealthController,
   ],
   providers: [
     SubscriptionRepository,
