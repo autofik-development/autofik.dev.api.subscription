@@ -20,10 +20,7 @@ import { SubscriptionService } from './service/subscription';
 @Module({
   imports: [
     TypeOrmModule.forRoot(mongodbConfig()),
-    TypeOrmModule.forFeature([
-      SubscriptionEntity,
-      PaymentTransactionEntity,
-    ]),
+    TypeOrmModule.forFeature([SubscriptionEntity, PaymentTransactionEntity]),
     RedisModule,
   ],
   controllers: [

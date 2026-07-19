@@ -43,10 +43,7 @@ export class SubscriptionService {
     private readonly medusaPlanService: MedusaPlanService,
   ) {}
 
-  async getPlans(
-    user: CurrentUser,
-    publishableKey?: string,
-  ): Promise<Plan[]> {
+  async getPlans(user: CurrentUser, publishableKey?: string): Promise<Plan[]> {
     return this.medusaPlanService.getPlans(
       user,
       this.requirePublishableKey(publishableKey),
@@ -70,11 +67,7 @@ export class SubscriptionService {
     input: CreateSubscriptionInput,
     publishableKey?: string,
   ): Promise<Subscription> {
-    const plan = await this.getPlan(
-      input.planId,
-      user,
-      publishableKey,
-    );
+    const plan = await this.getPlan(input.planId, user, publishableKey);
 
     return this.subscriptionRepository.createSubscription({
       userId: user.id,
@@ -99,11 +92,7 @@ export class SubscriptionService {
       );
     }
 
-    const plan = await this.getPlan(
-      input.planId,
-      user,
-      publishableKey,
-    );
+    const plan = await this.getPlan(input.planId, user, publishableKey);
     const updated = await this.subscriptionRepository.updateSubscriptionPlan(
       subscriptionId,
       plan.id,
@@ -149,11 +138,7 @@ export class SubscriptionService {
       );
     }
 
-    const plan = await this.getPlan(
-      subscription.planId,
-      user,
-      publishableKey,
-    );
+    const plan = await this.getPlan(subscription.planId, user, publishableKey);
     const payment = await this.subscriptionRepository.createPayment({
       subscriptionId: subscription.id,
       userId: user.id,
@@ -215,7 +200,11 @@ export class SubscriptionService {
     this.assertObjectId(subscriptionId, 'subscriptionId');
 
     const subscription = await this.getSubscription(subscriptionId);
-    const plan = await this.getPlan(subscription.planId, undefined, publishableKey);
+    const plan = await this.getPlan(
+      subscription.planId,
+      undefined,
+      publishableKey,
+    );
     const payment =
       await this.subscriptionRepository.findLatestPaymentForSubscription(
         subscription.id,

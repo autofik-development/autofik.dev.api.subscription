@@ -11,7 +11,7 @@ export interface S3Config {
 export const s3Config = (): S3Config => ({
   region: process.env.S3_REGION ?? 'us-west-2',
   bucket: process.env.S3_BUCKET_NAME ?? '',
-  publicUrl: process.env.S3_FILE_URL || undefined,   // <-- Changed here
+  publicUrl: process.env.S3_FILE_URL || undefined, // <-- Changed here
   endpoint: process.env.S3_ENDPOINT || undefined,
   forcePathStyle: process.env.S3_FORCE_PATH_STYLE === 'true',
   accessKeyId: process.env.S3_ACCESS_KEY_ID || undefined,

@@ -39,10 +39,7 @@ export class MedusaPlanService {
     process.env.MEDUSA_BASE_URL || 'http://localhost:9000'
   ).replace(/\/+$/, '');
 
-  async getPlans(
-  user: CurrentUser,
-  publishableKey: string,
-  ): Promise<Plan[]> {
+  async getPlans(user: CurrentUser, publishableKey: string): Promise<Plan[]> {
     return (await this.getMedusaPlans(publishableKey))
       .map((plan) => this.toPlan(plan))
       .filter((plan) => plan.userRole === user.role);
@@ -89,30 +86,27 @@ export class MedusaPlanService {
     return plan;
   }
 
-  private async getMedusaPlans(
-  publishableKey: string,
-): Promise<MedusaPlan[]> {
+  private async getMedusaPlans(publishableKey: string): Promise<MedusaPlan[]> {
     const response = await this.fetchJson<{ plans?: MedusaPlan[] }>(
-      "/store/plans",
+      '/store/plans',
       publishableKey,
     );
     return response.plans ?? [];
   }
 
-  private async fetchJson<T>(
-  path: string,
-  publishableKey: string,
-): Promise<T> {
+  private async fetchJson<T>(path: string, publishableKey: string): Promise<T> {
     let response: Response;
 
     try {
       response = await fetch(`${this.medusaBaseUrl}${path}`, {
-  headers: {
-    "x-publishable-api-key": publishableKey,
-  },
-});
+        headers: {
+          'x-publishable-api-key': publishableKey,
+        },
+      });
     } catch {
-      throw new ServiceUnavailableException('Medusa plan service is unavailable');
+      throw new ServiceUnavailableException(
+        'Medusa plan service is unavailable',
+      );
     }
 
     const bodyText = await response.text();
@@ -175,7 +169,9 @@ export class MedusaPlanService {
       slug: plan.slug,
       name: plan.name ?? plan.title ?? plan.key ?? plan.id,
       tier: this.toTier(plan.tier ?? metadata.tier ?? metadata.tier, plan.key),
-      userRole: this.toUserRole(plan.role ?? metadata.user_role ?? metadata.userRole),
+      userRole: this.toUserRole(
+        plan.role ?? metadata.user_role ?? metadata.userRole,
+      ),
       description: plan.description,
       price: Number(plan.price ?? 0),
       currency: plan.currency_code?.toUpperCase(),
@@ -193,7 +189,9 @@ export class MedusaPlanService {
   }
 
   private toFeatures(plan: MedusaPlan): PlanFeature[] {
-    const rawItems = Array.isArray((plan.features as { items?: unknown[] })?.items)
+    const rawItems = Array.isArray(
+      (plan.features as { items?: unknown[] })?.items,
+    )
       ? ((plan.features as { items: unknown[] }).items as unknown[])
       : [];
 
@@ -204,7 +202,9 @@ export class MedusaPlanService {
   }
 
   private toTier(value: unknown, fallbackKey?: string): PlanTier {
-    const normalized = String(value ?? fallbackKey ?? '').trim().toUpperCase();
+    const normalized = String(value ?? fallbackKey ?? '')
+      .trim()
+      .toUpperCase();
 
     if (
       normalized === 'FREE' ||
@@ -223,9 +223,15 @@ export class MedusaPlanService {
   }
 
   private toUserRole(value: unknown): UserRole | undefined {
-    const normalized = String(value ?? '').trim().toUpperCase();
+    const normalized = String(value ?? '')
+      .trim()
+      .toUpperCase();
 
-    if (normalized === 'GARAGE' || normalized === 'MECHANIC' || normalized === 'CUSTOM') {
+    if (
+      normalized === 'GARAGE' ||
+      normalized === 'MECHANIC' ||
+      normalized === 'CUSTOM'
+    ) {
       return normalized;
     }
 
@@ -236,13 +242,17 @@ export class MedusaPlanService {
     metadataCycle: unknown,
     interval?: unknown,
   ): BillingCycle {
-    const normalized = String(metadataCycle ?? '').trim().toUpperCase();
+    const normalized = String(metadataCycle ?? '')
+      .trim()
+      .toUpperCase();
 
     if (normalized === 'MONTHLY' || normalized === 'YEARLY') {
       return normalized as BillingCycle;
     }
 
-    const intervalStr = String(interval ?? '').trim().toLowerCase();
+    const intervalStr = String(interval ?? '')
+      .trim()
+      .toLowerCase();
     if (intervalStr === 'month' || intervalStr === 'monthly') {
       return 'MONTHLY';
     }
@@ -263,5 +273,3 @@ export class MedusaPlanService {
     return Number.isFinite(number) ? number : undefined;
   }
 }
-
-

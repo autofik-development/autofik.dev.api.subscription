@@ -33,34 +33,34 @@ export class SubscriptionController {
   constructor(private readonly subscriptionService: SubscriptionService) {}
 
   @Post()
-create(
-  @Body() body: CreateSubscriptionInput,
-  @Headers('x-user-id') userId?: string,
-  @Headers('x-user-role') userRole?: string,
-  @Headers('x-publishable-api-key') publishableKey?: string,
-) {
-  return this.subscriptionService.createSubscription(
-    toCurrentUser(userId, userRole),
-    body,
-    publishableKey,
-  );
-}
+  create(
+    @Body() body: CreateSubscriptionInput,
+    @Headers('x-user-id') userId?: string,
+    @Headers('x-user-role') userRole?: string,
+    @Headers('x-publishable-api-key') publishableKey?: string,
+  ) {
+    return this.subscriptionService.createSubscription(
+      toCurrentUser(userId, userRole),
+      body,
+      publishableKey,
+    );
+  }
 
   @Patch(':subscriptionId/plan')
-changePlan(
-  @Param('subscriptionId') subscriptionId: string,
-  @Body() body: ChangeSubscriptionPlanInput,
-  @Headers('x-user-id') userId?: string,
-  @Headers('x-user-role') userRole?: string,
-  @Headers('x-publishable-api-key') publishableKey?: string,
-) {
-  return this.subscriptionService.changeSubscriptionPlan(
-    toCurrentUser(userId, userRole),
-    subscriptionId,
-    body,
-    publishableKey,
-  );
-}
+  changePlan(
+    @Param('subscriptionId') subscriptionId: string,
+    @Body() body: ChangeSubscriptionPlanInput,
+    @Headers('x-user-id') userId?: string,
+    @Headers('x-user-role') userRole?: string,
+    @Headers('x-publishable-api-key') publishableKey?: string,
+  ) {
+    return this.subscriptionService.changeSubscriptionPlan(
+      toCurrentUser(userId, userRole),
+      subscriptionId,
+      body,
+      publishableKey,
+    );
+  }
 
   @Get('me')
   findCurrent(
@@ -200,4 +200,3 @@ function toUserRole(value?: string): UserRole {
 
   return DEFAULT_TEMP_ROLE;
 }
-
