@@ -6,18 +6,13 @@ import {
   ObjectIdColumn,
   UpdateDateColumn,
 } from 'typeorm';
-
-export type UserRole = 'GARAGE' | 'MECHANIC' | 'CUSTOM';
-export type PlanTier = 'FREE' | 'STARTER' | 'STANDARD' | 'PRO';
-export type BillingCycle = 'MONTHLY' | 'YEARLY';
-export type SubscriptionStatus =
-  | 'DRAFT'
-  | 'PENDING'
-  | 'ACTIVE'
-  | 'EXPIRED'
-  | 'CANCELLED'
-  | 'REJECTED';
-export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'REFUNDED';
+import type {
+  BillingCycle,
+  PaymentStatus,
+  PlanTier,
+  SubscriptionStatus,
+  UserRole,
+} from '../enum';
 
 export interface CurrentUser {
   id: string;

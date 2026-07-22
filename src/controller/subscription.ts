@@ -17,9 +17,8 @@ import type {
   CreateSubscriptionInput,
   CurrentUser,
   RejectSubscriptionInput,
-  SubscriptionStatus,
-  UserRole,
 } from '../entities/subscription';
+import type { SubscriptionStatus, UserRole } from '../enum';
 import { SubscriptionService } from '../service/subscription';
 import { S3Service } from '../utils/s3Utils';
 import type { UploadableFile } from '../utils/s3Utils';

@@ -5,14 +5,8 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import {
-  BillingCycle,
-  CurrentUser,
-  Plan,
-  PlanFeature,
-  PlanTier,
-  UserRole,
-} from '../entities/subscription';
+import { CurrentUser, Plan, PlanFeature } from '../entities/subscription';
+import { BillingCycle, PlanTier, UserRole } from '../enum';
 
 type MedusaPlan = {
   id: string;

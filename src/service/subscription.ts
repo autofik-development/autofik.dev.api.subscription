@@ -388,11 +388,16 @@ export class SubscriptionService {
   }
 
   private requirePublishableKey(publishableKey?: string): string {
-    if (!publishableKey?.trim()) {
-      throw new BadRequestException('x-publishable-api-key header is required');
+    const resolved =
+      publishableKey?.trim() || process.env.MEDUSA_PUBLISHABLE_API_KEY?.trim();
+
+    if (!resolved) {
+      throw new BadRequestException(
+        'x-publishable-api-key header is required (or set MEDUSA_PUBLISHABLE_API_KEY in env)',
+      );
     }
 
-    return publishableKey.trim();
+    return resolved;
   }
 
   private subscriptionCacheKey(id: string): string {
