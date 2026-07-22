@@ -4,15 +4,12 @@ import { randomUUID } from 'crypto';
 import { ObjectId } from 'mongodb';
 import { MongoRepository } from 'typeorm';
 import {
-  PaymentStatus,
   PaymentTransaction,
   PaymentTransactionEntity,
-  PlanTier,
   Subscription,
   SubscriptionEntity,
-  SubscriptionStatus,
-  UserRole,
 } from '../entities/subscription';
+import { PaymentStatus, PlanTier, SubscriptionStatus, UserRole } from '../enum';
 
 @Injectable()
 export class SubscriptionRepository {
