@@ -40,6 +40,8 @@ export interface Plan {
   currency?: string;
   tokenCredit?: number;
   billingCycle: BillingCycle;
+  qrImage?: string;
+  deepLink?: string;
   features: PlanFeature[];
   createdAt?: string;
   updatedAt?: string;
@@ -82,6 +84,12 @@ export class SubscriptionEntity {
 
   @Column({ nullable: true })
   expAt?: Date;
+
+  @Column({ nullable: true })
+  transactionHash?: string;
+
+  @Column({ nullable: true })
+  transactionId?: ObjectId;
 
   @CreateDateColumn()
   createdAt!: Date;
@@ -126,6 +134,39 @@ export class PaymentTransactionEntity {
   createdAt!: Date;
 }
 
+@Entity('transactions')
+export class TransactionEntity {
+  @ObjectIdColumn()
+  id!: ObjectId;
+
+  @Column()
+  subscriptionId!: ObjectId;
+
+  @Column()
+  userId!: string;
+
+  @Column()
+  planId!: string;
+
+  @Column()
+  amount!: number;
+
+  @Column()
+  currency!: string;
+
+  @Column()
+  status!: PaymentStatus;
+
+  @Column({ nullable: true })
+  transactionHash?: string;
+
+  @Column({ nullable: true })
+  paidAt?: Date;
+
+  @CreateDateColumn()
+  createdAt!: Date;
+}
+
 export interface Subscription {
   id: string;
   userId: string;
@@ -139,6 +180,8 @@ export interface Subscription {
   rejectionReason?: string;
   startAt?: string;
   expAt?: string;
+  transactionHash?: string;
+  transactionId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -157,23 +200,44 @@ export interface PaymentTransaction {
   createdAt: string;
 }
 
+export interface Transaction {
+  id: string;
+  subscriptionId: string;
+  userId: string;
+  planId: string;
+  amount: number;
+  currency: string;
+  status: PaymentStatus;
+  transactionHash?: string;
+  paidAt?: string;
+  createdAt: string;
+}
+
 export interface CreateSubscriptionInput {
   planId: string;
+  userId?: string;
+  role?: string;
 }
 
 export interface ChangeSubscriptionPlanInput {
   planId: string;
+  userId?: string;
+  role?: string;
 }
 
 export interface CreatePaymentInput {
   subscriptionId: string;
+  userId?: string;
+  role?: string;
   receiptUrl?: string;
   receiptKey?: string;
-  transactionHash?: string;
-  amount?: number;
-  currency?: string;
 }
 
 export interface RejectSubscriptionInput {
   reason: string;
+  adminId?: string;
+}
+
+export interface ApproveSubscriptionInput {
+  adminId?: string;
 }
