@@ -178,7 +178,8 @@ export class SubscriptionService {
       currency: transaction.currency,
       receiptUrl: input.receiptUrl,
       receiptKey: input.receiptKey,
-      status: 'PENDING',
+      status: 'SUCCESS',
+      paidAt: new Date(),
     });
 
     const pendingSubscription =

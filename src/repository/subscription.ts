@@ -156,6 +156,7 @@ export class SubscriptionRepository {
     receiptUrl?: string;
     receiptKey?: string;
     status: PaymentStatus;
+    paidAt?: Date;
   }): Promise<PaymentTransaction> {
     const payment = this.paymentRepository.create({
       subscriptionId: this.toObjectId(input.subscriptionId),
@@ -166,6 +167,7 @@ export class SubscriptionRepository {
       receiptUrl: input.receiptUrl,
       receiptKey: input.receiptKey,
       status: input.status,
+      paidAt: input.paidAt,
     });
 
     const saved = await this.paymentRepository.save(payment);
