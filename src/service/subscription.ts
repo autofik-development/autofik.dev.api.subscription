@@ -8,18 +8,19 @@ import {
 import { ObjectId } from 'mongodb';
 import {
   ChangeSubscriptionPlanInput,
-  CreatePaymentInput,
   CreateSubscriptionInput,
   CurrentUser,
-  PaymentTransaction,
   Plan,
   RejectSubscriptionInput,
   Subscription,
-  Transaction,
 } from '../entities/subscription';
+import { PaymentTransaction } from '../entities/payment';
+import { Transaction } from '../entities/transaction';
 import { SubscriptionRepository } from '../repository/subscription';
 import { RedisService } from '../utils/redisUtils';
 import { MedusaPlanService } from './medusaPlan';
+import { PaymentService } from './payment';
+import { TransactionService } from './transaction';
 
 const CACHE_TTL_SECONDS = 60;
 
@@ -27,11 +28,6 @@ export interface AdminSubscriptionDetail {
   subscription: Subscription;
   plan: Plan;
   payment?: PaymentTransaction;
-}
-
-export interface PaymentSubmission {
-  subscription: Subscription;
-  payment: PaymentTransaction;
 }
 
 @Injectable()
@@ -42,6 +38,8 @@ export class SubscriptionService {
     private readonly subscriptionRepository: SubscriptionRepository,
     private readonly redisService: RedisService,
     private readonly medusaPlanService: MedusaPlanService,
+    private readonly transactionService: TransactionService,
+    private readonly paymentService: PaymentService,
   ) {}
 
   async getPlans(user: CurrentUser, publishableKey?: string): Promise<Plan[]> {
@@ -77,13 +75,12 @@ export class SubscriptionService {
       tier: plan.tier,
     });
 
-    const transaction = await this.subscriptionRepository.createTransaction({
+    const transaction = await this.transactionService.createSubscriptionTransaction({
       subscriptionId: subscription.id,
       userId: user.id,
       planId: plan.id,
       amount: plan.price,
       currency: plan.currency ?? 'USD',
-      status: 'PENDING',
     });
 
     const linkedSubscription =
@@ -138,106 +135,10 @@ export class SubscriptionService {
     return subscription;
   }
 
-  async submitPayment(
-    user: CurrentUser,
-    input: CreatePaymentInput,
-  ): Promise<PaymentSubmission> {
-    this.assertObjectId(input.subscriptionId, 'subscriptionId');
-
-    const subscription = await this.getOwnedSubscription(
-      user,
-      input.subscriptionId,
-    );
-
-    if (subscription.status !== 'DRAFT') {
-      throw new BadRequestException(
-        'Payment can only be submitted for a draft subscription',
-      );
-    }
-
-    if (!subscription.transactionId) {
-      throw new NotFoundException(
-        `Transaction for subscription ${subscription.id} not found`,
-      );
-    }
-
-    const transaction = await this.subscriptionRepository.findTransactionById(
-      subscription.transactionId,
-    );
-
-    if (!transaction) {
-      throw new NotFoundException(
-        `Transaction with id ${subscription.transactionId} not found`,
-      );
-    }
-
-    const payment = await this.subscriptionRepository.createPayment({
-      subscriptionId: subscription.id,
-      userId: subscription.userId,
-      amount: transaction.amount,
-      currency: transaction.currency,
-      receiptUrl: input.receiptUrl,
-      receiptKey: input.receiptKey,
-      status: 'SUCCESS',
-      paidAt: new Date(),
-    });
-
-    const pendingSubscription =
-      await this.subscriptionRepository.updateSubscriptionStatus(
-        subscription.id,
-        { status: 'PENDING' },
-      );
-
-    if (!pendingSubscription) {
-      throw new NotFoundException(
-        `Subscription with id ${subscription.id} not found`,
-      );
-    }
-
-    await this.redisService.del(this.subscriptionCacheKey(subscription.id));
-    this.publishPaymentCreated(payment, pendingSubscription);
-
-    return { subscription: pendingSubscription, payment };
-  }
-
-  async getPayment(
-    user: CurrentUser,
-    paymentId: string,
-  ): Promise<PaymentTransaction> {
-    this.assertObjectId(paymentId, 'paymentId');
-
-    const payment =
-      await this.subscriptionRepository.findPaymentById(paymentId);
-    if (!payment) {
-      throw new NotFoundException(`Payment with id ${paymentId} not found`);
-    }
-
-    if (payment.userId !== user.id) {
-      throw new ForbiddenException('Payment belongs to another user');
-    }
-
-    return payment;
-  }
-
   async listAdminSubscriptions(
     status?: Subscription['status'],
   ): Promise<Subscription[]> {
     return this.subscriptionRepository.findSubscriptionsByStatus(status);
-  }
-
-  async getTransaction(transactionId: string): Promise<Transaction> {
-    this.assertObjectId(transactionId, 'transactionId');
-
-    const transaction =
-      await this.subscriptionRepository.findTransactionById(transactionId);
-
-    if (!transaction) {
-      throw new NotFoundException(
-        `Transaction with id ${transactionId} not found`,
-      );
-    }
-
-    return transaction;
   }
 
   async getAdminSubscriptionDetail(
@@ -252,10 +153,9 @@ export class SubscriptionService {
       undefined,
       publishableKey,
     );
-    const payment =
-      await this.subscriptionRepository.findLatestPaymentForSubscription(
-        subscription.id,
-      );
+    const payment = await this.paymentService.findLatestPaymentForSubscription(
+      subscription.id,
+    );
 
     return { subscription, plan, payment };
   }
@@ -286,7 +186,7 @@ export class SubscriptionService {
     let updatedTransaction: Transaction | undefined;
     if (detail.subscription.transactionId) {
       updatedTransaction =
-        await this.subscriptionRepository.updateTransactionStatus(
+        await this.transactionService.updateTransactionStatus(
           detail.subscription.transactionId,
           'SUCCESS',
           now,
@@ -312,7 +212,7 @@ export class SubscriptionService {
         },
       );
 
-    const payment = await this.subscriptionRepository.updatePaymentStatus(
+    const payment = await this.paymentService.updatePaymentStatus(
       detail.payment.id,
       'SUCCESS',
       now,
@@ -352,7 +252,7 @@ export class SubscriptionService {
     }
 
     if (detail.subscription.transactionId) {
-      await this.subscriptionRepository.updateTransactionStatus(
+      await this.transactionService.updateTransactionStatus(
         detail.subscription.transactionId,
         'FAILED',
       );
@@ -374,7 +274,7 @@ export class SubscriptionService {
       );
 
     const payment = detail.payment
-      ? await this.subscriptionRepository.updatePaymentStatus(
+      ? await this.paymentService.updatePaymentStatus(
           detail.payment.id,
           'FAILED',
         )
@@ -444,15 +344,6 @@ export class SubscriptionService {
 
     expAt.setMonth(expAt.getMonth() + 1);
     return expAt;
-  }
-
-  private publishPaymentCreated(
-    payment: PaymentTransaction,
-    subscription: Subscription,
-  ): void {
-    this.logger.log(
-      `payment.created paymentId=${payment.id} subscriptionId=${subscription.id}`,
-    );
   }
 
   private assertObjectId(value: string, field: string): void {

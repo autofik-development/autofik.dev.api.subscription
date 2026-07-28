@@ -3,22 +3,24 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { mongodbConfig } from './config/mongodbConfig';
 import {
   AdminSubscriptionController,
-  PaymentController,
   PlanController,
   SubscriptionController,
-  TransactionController,
 } from './controller/subscription';
+import { PaymentController } from './controller/payment';
+import { TransactionController } from './controller/transaction';
 import { HealthController } from './controller/health';
-import {
-  PaymentTransactionEntity,
-  SubscriptionEntity,
-  TransactionEntity,
-} from './entities/subscription';
+import { SubscriptionEntity } from './entities/subscription';
+import { PaymentTransactionEntity } from './entities/payment';
+import { TransactionEntity } from './entities/transaction';
 import { RedisModule } from './utils/redis.module';
 import { S3Service } from './utils/s3Utils';
 import { SubscriptionRepository } from './repository/subscription';
+import { PaymentRepository } from './repository/payment';
+import { TransactionRepository } from './repository/transaction';
 import { MedusaPlanService } from './service/medusaPlan';
 import { SubscriptionService } from './service/subscription';
+import { PaymentService } from './service/payment';
+import { TransactionService } from './service/transaction';
 
 @Module({
   imports: [
@@ -40,8 +42,12 @@ import { SubscriptionService } from './service/subscription';
   ],
   providers: [
     SubscriptionRepository,
+    PaymentRepository,
+    TransactionRepository,
     MedusaPlanService,
     SubscriptionService,
+    PaymentService,
+    TransactionService,
     S3Service,
   ],
 })

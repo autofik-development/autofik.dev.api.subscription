@@ -8,4 +8,4 @@ export type SubscriptionStatus =
   | 'EXPIRED'
   | 'CANCELLED'
   | 'REJECTED';
-export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'REFUNDED';
+export type PaymentStatus = 'DRAFT' | 'PENDING' | 'SUCCESS' | 'FAILED' | 'REFUNDED';

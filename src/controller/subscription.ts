@@ -7,13 +7,9 @@ import {
   Patch,
   Post,
   Query,
-  UploadedFile,
-  UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBody,
-  ApiConsumes,
   ApiHeader,
   ApiOperation,
   ApiParam,
@@ -24,15 +20,12 @@ import { successResponse } from '../utils/responseUtils';
 import type {
   ApproveSubscriptionInput,
   ChangeSubscriptionPlanInput,
-  CreatePaymentInput,
   CreateSubscriptionInput,
   CurrentUser,
   RejectSubscriptionInput,
 } from '../entities/subscription';
 import type { SubscriptionStatus, UserRole } from '../enum';
 import { SubscriptionService } from '../service/subscription';
-import { S3Service } from '../utils/s3Utils';
-import type { UploadableFile } from '../utils/s3Utils';
 
 const DEFAULT_TEMP_USER_ID = '00000000-0000-4000-8000-000000000001';
 const DEFAULT_TEMP_ADMIN_ID = '00000000-0000-4000-8000-000000000999';
@@ -184,95 +177,6 @@ export class SubscriptionController {
       subscription,
       'Current subscription retrieved successfully',
       'SUBSCRIPTION_GET_SUCCESS',
-    );
-  }
-}
-
-@ApiTags('payments')
-@Controller('payments')
-export class PaymentController {
-  constructor(
-    private readonly subscriptionService: SubscriptionService,
-    private readonly s3Service: S3Service,
-  ) {}
-
-  @Post()
-  @UseInterceptors(FileInterceptor('receipt'))
-  @ApiOperation({ summary: 'Submit payment evidence for a subscription' })
-  @ApiConsumes('multipart/form-data')
-  @ApiBody({
-    schema: {
-      type: 'object',
-      required: ['subscriptionId'],
-      properties: {
-        subscriptionId: { type: 'string' },
-        userId: { type: 'string' },
-        role: { type: 'string', enum: ['GARAGE', 'MECHANIC', 'CUSTOM'] },
-        receiptUrl: { type: 'string' },
-        receiptKey: { type: 'string' },
-        receipt: { type: 'string', format: 'binary' },
-      },
-    },
-  })
-  async submit(
-    @Body() body: CreatePaymentInput,
-    @UploadedFile() receipt?: UploadableFile,
-  ) {
-    const uploadedReceipt = receipt
-      ? await this.s3Service.uploadPaymentReceipt(receipt)
-      : undefined;
-
-    const payment = await this.subscriptionService.submitPayment(
-      toCurrentUser(body.userId, body.role),
-      { ...body, ...uploadedReceipt },
-    );
-
-    return successResponse(
-      payment,
-      'Payment submitted successfully',
-      'PAYMENT_SUBMIT_SUCCESS',
-    );
-  }
-
-  @Get(':paymentId')
-  @ApiOperation({ summary: 'Get a payment by id' })
-  @ApiParam({ name: 'paymentId' })
-  @ApiHeader(USER_ID_HEADER)
-  @ApiHeader(USER_ROLE_HEADER)
-  async findPayment(
-    @Param('paymentId') paymentId: string,
-    @Headers('x-user-id') userId?: string,
-    @Headers('x-user-role') userRole?: string,
-  ) {
-    const payment = await this.subscriptionService.getPayment(
-      toCurrentUser(userId, userRole),
-      paymentId,
-    );
-
-    return successResponse(
-      payment,
-      'Payment retrieved successfully',
-      'PAYMENT_GET_SUCCESS',
-    );
-  }
-}
-
-@ApiTags('transactions')
-@Controller('transactions')
-export class TransactionController {
-  constructor(private readonly subscriptionService: SubscriptionService) {}
-
-  @Get(':transactionId')
-  @ApiOperation({ summary: 'Get a transactions-table row by id' })
-  @ApiParam({ name: 'transactionId' })
-  async findTransaction(@Param('transactionId') transactionId: string) {
-    const transaction =
-      await this.subscriptionService.getTransaction(transactionId);
-
-    return successResponse(
-      transaction,
-      'Transaction retrieved successfully',
-      'TRANSACTION_GET_SUCCESS',
     );
   }
 }
