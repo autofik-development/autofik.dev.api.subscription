@@ -8,6 +8,8 @@ import {
   PaymentTransactionEntity,
   Subscription,
   SubscriptionEntity,
+  Transaction,
+  TransactionEntity,
 } from '../entities/subscription';
 import { PaymentStatus, PlanTier, SubscriptionStatus, UserRole } from '../enum';
 
@@ -18,6 +20,8 @@ export class SubscriptionRepository {
     private readonly subscriptionRepository: MongoRepository<SubscriptionEntity>,
     @InjectRepository(PaymentTransactionEntity)
     private readonly paymentRepository: MongoRepository<PaymentTransactionEntity>,
+    @InjectRepository(TransactionEntity)
+    private readonly transactionRepository: MongoRepository<TransactionEntity>,
   ) {}
 
   async createSubscription(input: {
@@ -89,6 +93,23 @@ export class SubscriptionRepository {
     return this.toSubscription(saved);
   }
 
+  async updateSubscriptionTransactionId(
+    id: string,
+    transactionId: string,
+  ): Promise<Subscription | undefined> {
+    const subscription = await this.findSubscriptionEntityById(id);
+    if (!subscription) {
+      return undefined;
+    }
+
+    const updated = this.subscriptionRepository.merge(subscription, {
+      transactionId: this.toObjectId(transactionId),
+    });
+
+    const saved = await this.subscriptionRepository.save(updated);
+    return this.toSubscription(saved);
+  }
+
   async updateSubscriptionStatus(
     id: string,
     input: {
@@ -99,6 +120,7 @@ export class SubscriptionRepository {
       rejectionReason?: string;
       startAt?: Date;
       expAt?: Date;
+      transactionHash?: string;
     },
   ): Promise<Subscription | undefined> {
     const subscription = await this.findSubscriptionEntityById(id);
@@ -134,6 +156,7 @@ export class SubscriptionRepository {
     receiptUrl?: string;
     receiptKey?: string;
     status: PaymentStatus;
+    paidAt?: Date;
   }): Promise<PaymentTransaction> {
     const payment = this.paymentRepository.create({
       subscriptionId: this.toObjectId(input.subscriptionId),
@@ -144,6 +167,7 @@ export class SubscriptionRepository {
       receiptUrl: input.receiptUrl,
       receiptKey: input.receiptKey,
       status: input.status,
+      paidAt: input.paidAt,
     });
 
     const saved = await this.paymentRepository.save(payment);
@@ -190,6 +214,64 @@ export class SubscriptionRepository {
     return this.toPayment(saved);
   }
 
+  async createTransaction(input: {
+    subscriptionId: string;
+    userId: string;
+    planId: string;
+    amount: number;
+    currency: string;
+    status: PaymentStatus;
+  }): Promise<Transaction> {
+    const transaction = this.transactionRepository.create({
+      subscriptionId: this.toObjectId(input.subscriptionId),
+      userId: input.userId,
+      planId: input.planId,
+      amount: input.amount,
+      currency: input.currency,
+      status: input.status,
+    });
+
+    const saved = await this.transactionRepository.save(transaction);
+    return this.toTransaction(saved);
+  }
+
+  async findTransactionById(id: string): Promise<Transaction | undefined> {
+    const transaction = await this.transactionRepository.findOneBy(
+      this.byObjectId<TransactionEntity>(id),
+    );
+
+    return transaction ? this.toTransaction(transaction) : undefined;
+  }
+
+  async updateTransactionStatus(
+    id: string,
+    status: PaymentStatus,
+    paidAt?: Date,
+    transactionHash?: string,
+  ): Promise<Transaction | undefined> {
+    const transaction = await this.transactionRepository.findOneBy(
+      this.byObjectId<TransactionEntity>(id),
+    );
+
+    if (!transaction) {
+      return undefined;
+    }
+
+    const resolvedHash =
+      transactionHash ??
+      transaction.transactionHash ??
+      (status === 'SUCCESS' ? randomUUID() : undefined);
+
+    const updated = this.transactionRepository.merge(transaction, {
+      status,
+      paidAt,
+      transactionHash: resolvedHash,
+    });
+
+    const saved = await this.transactionRepository.save(updated);
+    return this.toTransaction(saved);
+  }
+
   private toSubscription(subscription: SubscriptionEntity): Subscription {
     return {
       id: subscription.id.toHexString(),
@@ -204,6 +286,8 @@ export class SubscriptionRepository {
       rejectionReason: subscription.rejectionReason,
       startAt: this.toOptionalISOString(subscription.startAt),
       expAt: this.toOptionalISOString(subscription.expAt),
+      transactionHash: subscription.transactionHash,
+      transactionId: subscription.transactionId?.toHexString(),
       createdAt: this.toISOString(subscription.createdAt),
       updatedAt: this.toISOString(subscription.updatedAt),
     };
@@ -222,6 +306,21 @@ export class SubscriptionRepository {
       status: payment.status,
       paidAt: this.toOptionalISOString(payment.paidAt),
       createdAt: this.toISOString(payment.createdAt),
+    };
+  }
+
+  private toTransaction(transaction: TransactionEntity): Transaction {
+    return {
+      id: transaction.id.toHexString(),
+      subscriptionId: transaction.subscriptionId.toHexString(),
+      userId: transaction.userId,
+      planId: this.formatStoredId(transaction.planId),
+      amount: transaction.amount,
+      currency: transaction.currency,
+      status: transaction.status,
+      transactionHash: transaction.transactionHash,
+      paidAt: this.toOptionalISOString(transaction.paidAt),
+      createdAt: this.toISOString(transaction.createdAt),
     };
   }
 

@@ -4,12 +4,15 @@ import { mongodbConfig } from './config/mongodbConfig';
 import {
   AdminSubscriptionController,
   PaymentController,
+  PlanController,
   SubscriptionController,
+  TransactionController,
 } from './controller/subscription';
 import { HealthController } from './controller/health';
 import {
   PaymentTransactionEntity,
   SubscriptionEntity,
+  TransactionEntity,
 } from './entities/subscription';
 import { RedisModule } from './utils/redis.module';
 import { S3Service } from './utils/s3Utils';
@@ -20,13 +23,19 @@ import { SubscriptionService } from './service/subscription';
 @Module({
   imports: [
     TypeOrmModule.forRoot(mongodbConfig()),
-    TypeOrmModule.forFeature([SubscriptionEntity, PaymentTransactionEntity]),
+    TypeOrmModule.forFeature([
+      SubscriptionEntity,
+      PaymentTransactionEntity,
+      TransactionEntity,
+    ]),
     RedisModule,
   ],
   controllers: [
+    PlanController,
     SubscriptionController,
     PaymentController,
     AdminSubscriptionController,
+    TransactionController,
     HealthController,
   ],
   providers: [

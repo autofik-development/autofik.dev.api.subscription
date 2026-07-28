@@ -15,6 +15,7 @@ import {
   Plan,
   RejectSubscriptionInput,
   Subscription,
+  Transaction,
 } from '../entities/subscription';
 import { SubscriptionRepository } from '../repository/subscription';
 import { RedisService } from '../utils/redisUtils';
@@ -69,12 +70,29 @@ export class SubscriptionService {
   ): Promise<Subscription> {
     const plan = await this.getPlan(input.planId, user, publishableKey);
 
-    return this.subscriptionRepository.createSubscription({
+    const subscription = await this.subscriptionRepository.createSubscription({
       userId: user.id,
       userRole: user.role,
       planId: plan.id,
       tier: plan.tier,
     });
+
+    const transaction = await this.subscriptionRepository.createTransaction({
+      subscriptionId: subscription.id,
+      userId: user.id,
+      planId: plan.id,
+      amount: plan.price,
+      currency: plan.currency ?? 'USD',
+      status: 'PENDING',
+    });
+
+    const linkedSubscription =
+      await this.subscriptionRepository.updateSubscriptionTransactionId(
+        subscription.id,
+        transaction.id,
+      );
+
+    return linkedSubscription ?? subscription;
   }
 
   async changeSubscriptionPlan(
@@ -123,7 +141,6 @@ export class SubscriptionService {
   async submitPayment(
     user: CurrentUser,
     input: CreatePaymentInput,
-    publishableKey?: string,
   ): Promise<PaymentSubmission> {
     this.assertObjectId(input.subscriptionId, 'subscriptionId');
 
@@ -138,16 +155,31 @@ export class SubscriptionService {
       );
     }
 
-    const plan = await this.getPlan(subscription.planId, user, publishableKey);
+    if (!subscription.transactionId) {
+      throw new NotFoundException(
+        `Transaction for subscription ${subscription.id} not found`,
+      );
+    }
+
+    const transaction = await this.subscriptionRepository.findTransactionById(
+      subscription.transactionId,
+    );
+
+    if (!transaction) {
+      throw new NotFoundException(
+        `Transaction with id ${subscription.transactionId} not found`,
+      );
+    }
+
     const payment = await this.subscriptionRepository.createPayment({
       subscriptionId: subscription.id,
-      userId: user.id,
-      amount: input.amount ?? plan.price,
-      currency: input.currency ?? plan.currency ?? 'USD',
-      transactionHash: input.transactionHash,
+      userId: subscription.userId,
+      amount: transaction.amount,
+      currency: transaction.currency,
       receiptUrl: input.receiptUrl,
       receiptKey: input.receiptKey,
-      status: 'PENDING',
+      status: 'SUCCESS',
+      paidAt: new Date(),
     });
 
     const pendingSubscription =
@@ -193,6 +225,21 @@ export class SubscriptionService {
     return this.subscriptionRepository.findSubscriptionsByStatus(status);
   }
 
+  async getTransaction(transactionId: string): Promise<Transaction> {
+    this.assertObjectId(transactionId, 'transactionId');
+
+    const transaction =
+      await this.subscriptionRepository.findTransactionById(transactionId);
+
+    if (!transaction) {
+      throw new NotFoundException(
+        `Transaction with id ${transactionId} not found`,
+      );
+    }
+
+    return transaction;
+  }
+
   async getAdminSubscriptionDetail(
     subscriptionId: string,
     publishableKey?: string,
@@ -235,6 +282,21 @@ export class SubscriptionService {
     }
 
     const now = new Date();
+
+    let updatedTransaction: Transaction | undefined;
+    if (detail.subscription.transactionId) {
+      updatedTransaction =
+        await this.subscriptionRepository.updateTransactionStatus(
+          detail.subscription.transactionId,
+          'SUCCESS',
+          now,
+        );
+    } else {
+      this.logger.warn(
+        `transactions row not found for subscriptionId=${detail.subscription.id}; skipping transaction sync`,
+      );
+    }
+
     const activeSubscription =
       await this.subscriptionRepository.updateSubscriptionStatus(
         detail.subscription.id,
@@ -246,6 +308,7 @@ export class SubscriptionService {
           rejectionReason: undefined,
           startAt: now,
           expAt: this.calculateExpiration(now, detail.plan.billingCycle),
+          transactionHash: updatedTransaction?.transactionHash,
         },
       );
 
@@ -285,6 +348,17 @@ export class SubscriptionService {
     if (detail.subscription.status !== 'PENDING') {
       throw new BadRequestException(
         'Only pending subscriptions can be rejected',
+      );
+    }
+
+    if (detail.subscription.transactionId) {
+      await this.subscriptionRepository.updateTransactionStatus(
+        detail.subscription.transactionId,
+        'FAILED',
+      );
+    } else {
+      this.logger.warn(
+        `transactions row not found for subscriptionId=${detail.subscription.id}; skipping transaction sync`,
       );
     }
 

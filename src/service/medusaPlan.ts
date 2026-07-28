@@ -15,13 +15,15 @@ type MedusaPlan = {
   name?: string;
   title?: string;
   description?: string;
-  price?: number | string;
+  price?: number;
   currency_code?: string;
   billing_cycle?: 'monthly' | 'yearly';
   role?: string;
   tier?: string;
   yearly_tokens?: number;
   features?: { items?: string[] } | Record<string, unknown> | null;
+  qr_image?: string | null;
+  deep_link?: string | null;
   metadata?: Record<string, unknown> | null;
   created_at?: string;
   updated_at?: string;
@@ -176,6 +178,8 @@ export class MedusaPlanService {
         metadata.billing_cycle ?? metadata.billingCycle,
         plan.billing_cycle,
       ),
+      qrImage: plan.qr_image ?? undefined,
+      deepLink: plan.deep_link ?? undefined,
       features,
       createdAt: plan.created_at,
       updatedAt: plan.updated_at,
