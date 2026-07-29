@@ -8,7 +8,6 @@ import {
 } from 'typeorm';
 import type {
   BillingCycle,
-  PaymentStatus,
   PlanTier,
   SubscriptionStatus,
   UserRole,
@@ -98,75 +97,6 @@ export class SubscriptionEntity {
   updatedAt!: Date;
 }
 
-@Entity('payment_transactions')
-export class PaymentTransactionEntity {
-  @ObjectIdColumn()
-  id!: ObjectId;
-
-  @Column()
-  subscriptionId!: ObjectId;
-
-  @Column()
-  userId!: string;
-
-  @Column()
-  amount!: number;
-
-  @Column()
-  currency!: string;
-
-  @Column({ nullable: true })
-  transactionHash?: string;
-
-  @Column({ nullable: true })
-  receiptUrl?: string;
-
-  @Column({ nullable: true })
-  receiptKey?: string;
-
-  @Column()
-  status!: PaymentStatus;
-
-  @Column({ nullable: true })
-  paidAt?: Date;
-
-  @CreateDateColumn()
-  createdAt!: Date;
-}
-
-@Entity('transactions')
-export class TransactionEntity {
-  @ObjectIdColumn()
-  id!: ObjectId;
-
-  @Column()
-  subscriptionId!: ObjectId;
-
-  @Column()
-  userId!: string;
-
-  @Column()
-  planId!: string;
-
-  @Column()
-  amount!: number;
-
-  @Column()
-  currency!: string;
-
-  @Column()
-  status!: PaymentStatus;
-
-  @Column({ nullable: true })
-  transactionHash?: string;
-
-  @Column({ nullable: true })
-  paidAt?: Date;
-
-  @CreateDateColumn()
-  createdAt!: Date;
-}
-
 export interface Subscription {
   id: string;
   userId: string;
@@ -186,33 +116,6 @@ export interface Subscription {
   updatedAt: string;
 }
 
-export interface PaymentTransaction {
-  id: string;
-  subscriptionId: string;
-  userId: string;
-  amount: number;
-  currency: string;
-  transactionHash?: string;
-  receiptUrl?: string;
-  receiptKey?: string;
-  status: PaymentStatus;
-  paidAt?: string;
-  createdAt: string;
-}
-
-export interface Transaction {
-  id: string;
-  subscriptionId: string;
-  userId: string;
-  planId: string;
-  amount: number;
-  currency: string;
-  status: PaymentStatus;
-  transactionHash?: string;
-  paidAt?: string;
-  createdAt: string;
-}
-
 export interface CreateSubscriptionInput {
   planId: string;
   userId?: string;
@@ -223,14 +126,6 @@ export interface ChangeSubscriptionPlanInput {
   planId: string;
   userId?: string;
   role?: string;
-}
-
-export interface CreatePaymentInput {
-  subscriptionId: string;
-  userId?: string;
-  role?: string;
-  receiptUrl?: string;
-  receiptKey?: string;
 }
 
 export interface RejectSubscriptionInput {
