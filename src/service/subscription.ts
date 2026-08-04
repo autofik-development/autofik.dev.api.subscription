@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { ObjectId } from 'mongodb';
 import {
   ChangeSubscriptionPlanInput,
@@ -16,7 +17,9 @@ import {
 } from '../entities/subscription';
 import { PaymentTransaction } from '../entities/payment';
 import { Transaction } from '../entities/transaction';
+import { SubscriptionApprovedEvent } from '../entities/subscriptionEvent';
 import { SubscriptionRepository } from '../repository/subscription';
+import { RabbitMQService } from '../utils/rabbitmqUtils';
 import { RedisService } from '../utils/redisUtils';
 import { MedusaPlanService } from './medusaPlan';
 import { PaymentService } from './payment';
@@ -40,6 +43,7 @@ export class SubscriptionService {
     private readonly medusaPlanService: MedusaPlanService,
     private readonly transactionService: TransactionService,
     private readonly paymentService: PaymentService,
+    private readonly rabbitMQService: RabbitMQService,
   ) {}
 
   async getPlans(user: CurrentUser, publishableKey?: string): Promise<Plan[]> {
@@ -226,6 +230,8 @@ export class SubscriptionService {
       this.subscriptionCacheKey(activeSubscription.id),
     );
 
+    this.publishApproved(activeSubscription, detail.plan, updatedTransaction);
+
     return { subscription: activeSubscription, plan: detail.plan, payment };
   }
 
@@ -344,6 +350,45 @@ export class SubscriptionService {
 
     expAt.setMonth(expAt.getMonth() + 1);
     return expAt;
+  }
+
+  private publishApproved(
+    subscription: Subscription,
+    plan: Plan,
+    transaction: Transaction | undefined,
+  ): void {
+    if (!transaction) {
+      this.logger.warn(
+        `Skipping subscription.approved publish for subscriptionId=${subscription.id}: no transaction to report`,
+      );
+      return;
+    }
+
+    if (!subscription.startAt || !subscription.expAt) {
+      this.logger.warn(
+        `Skipping subscription.approved publish for subscriptionId=${subscription.id}: missing startAt/expAt`,
+      );
+      return;
+    }
+
+    const event: SubscriptionApprovedEvent = {
+      eventType: 'subscription.approved',
+      eventId: randomUUID(),
+      subscriptionId: subscription.id,
+      userId: subscription.userId,
+      planId: subscription.planId,
+      tier: subscription.tier,
+      amount: transaction.amount,
+      currency: transaction.currency,
+      transactionId: transaction.id,
+      transactionHash: transaction.transactionHash,
+      startAt: subscription.startAt,
+      expAt: subscription.expAt,
+      approvedBy: subscription.approvedBy ?? '',
+      approvedAt: subscription.approvedAt ?? new Date().toISOString(),
+    };
+
+    this.rabbitMQService.publish(event.eventType, event);
   }
 
   private assertObjectId(value: string, field: string): void {

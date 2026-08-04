@@ -12,6 +12,7 @@ import { HealthController } from './controller/health';
 import { SubscriptionEntity } from './entities/subscription';
 import { PaymentTransactionEntity } from './entities/payment';
 import { TransactionEntity } from './entities/transaction';
+import { RabbitMQModule } from './utils/rabbitmq.module';
 import { RedisModule } from './utils/redis.module';
 import { S3Service } from './utils/s3Utils';
 import { SubscriptionRepository } from './repository/subscription';
@@ -31,6 +32,7 @@ import { TransactionService } from './service/transaction';
       TransactionEntity,
     ]),
     RedisModule,
+    RabbitMQModule,
   ],
   controllers: [
     PlanController,
