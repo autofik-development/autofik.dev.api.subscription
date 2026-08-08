@@ -24,6 +24,7 @@ export class PaymentRepository {
     transactionHash?: string;
     receiptUrl?: string;
     receiptKey?: string;
+    approvalDeadline?: Date;
     status: PaymentStatus;
     paidAt?: Date;
   }): Promise<PaymentTransaction> {
@@ -35,6 +36,7 @@ export class PaymentRepository {
       transactionHash: input.transactionHash ?? randomUUID(),
       receiptUrl: input.receiptUrl,
       receiptKey: input.receiptKey,
+      approvalDeadline: input.approvalDeadline,
       status: input.status,
       paidAt: input.paidAt,
     });
@@ -83,6 +85,42 @@ export class PaymentRepository {
     return this.toPayment(saved);
   }
 
+  async updatePaymentApproval(
+    id: string,
+    input: {
+      status?: PaymentStatus;
+      approvalDeadline?: Date;
+    },
+  ): Promise<PaymentTransaction | undefined> {
+    const payment = await this.paymentRepository.findOneBy(
+      this.byObjectId<PaymentTransactionEntity>(id),
+    );
+
+    if (!payment) {
+      return undefined;
+    }
+
+    const updated = this.paymentRepository.merge(payment, input);
+    const saved = await this.paymentRepository.save(updated);
+    return this.toPayment(saved);
+  }
+
+  async findPendingPaymentsPastDeadline(
+    now: Date,
+  ): Promise<PaymentTransaction[]> {
+    const payments = await this.paymentRepository.find({
+      where: { status: 'PENDING' },
+    });
+
+    return payments
+      .filter(
+        (payment) =>
+          payment.approvalDeadline instanceof Date &&
+          payment.approvalDeadline.getTime() < now.getTime(),
+      )
+      .map((payment) => this.toPayment(payment));
+  }
+
   private toPayment(payment: PaymentTransactionEntity): PaymentTransaction {
     return {
       id: payment.id.toHexString(),
@@ -93,6 +131,7 @@ export class PaymentRepository {
       transactionHash: payment.transactionHash,
       receiptUrl: payment.receiptUrl,
       receiptKey: payment.receiptKey,
+      approvalDeadline: this.toOptionalISOString(payment.approvalDeadline),
       status: payment.status,
       paidAt: this.toOptionalISOString(payment.paidAt),
       createdAt: this.toISOString(payment.createdAt),

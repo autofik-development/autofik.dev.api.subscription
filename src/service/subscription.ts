@@ -186,7 +186,6 @@ export class SubscriptionService {
     }
 
     const now = new Date();
-
     let updatedTransaction: Transaction | undefined;
     if (detail.subscription.transactionId) {
       updatedTransaction =
@@ -231,7 +230,6 @@ export class SubscriptionService {
     );
 
     this.publishApproved(activeSubscription, detail.plan, updatedTransaction);
-
     return { subscription: activeSubscription, plan: detail.plan, payment };
   }
 

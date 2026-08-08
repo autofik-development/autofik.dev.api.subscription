@@ -13,6 +13,14 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
   private readonly config = rabbitmqConfig();
   private connection?: amqplib.ChannelModel;
   private channel?: amqplib.Channel;
+  private readonly readyPromise: Promise<void>;
+  private readyResolve?: () => void;
+
+  constructor() {
+    this.readyPromise = new Promise((resolve) => {
+      this.readyResolve = resolve;
+    });
+  }
 
   async onModuleInit(): Promise<void> {
     this.connection = await amqplib.connect(this.config.uri);
@@ -31,6 +39,8 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
     this.logger.log(
       `Connected to RabbitMQ (exchange: ${this.config.exchange})`,
     );
+
+    this.readyResolve?.();
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -53,24 +63,33 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
     routingKey: string,
     handler: (payload: unknown) => Promise<void> | void,
   ): Promise<void> {
+    await this.readyPromise;
     const channel = this.requireChannel();
+
+    this.logger.log(`Subscribing to RabbitMQ queue=${queue} routingKey=${routingKey}`);
     await channel.assertQueue(queue, { durable: true });
     await channel.bindQueue(queue, this.config.exchange, routingKey);
 
-    await channel.consume(queue, (message) => {
-      if (!message) {
-        return;
-      }
+    const consumer = await channel.consume(
+      queue,
+      (message) => {
+        if (!message) {
+          return;
+        }
 
-      void Promise.resolve(handler(JSON.parse(message.content.toString())))
-        .then(() => channel.ack(message))
-        .catch((error) => {
-          this.logger.error(
-            `Error handling message from ${queue}: ${error instanceof Error ? error.message : error}`,
-          );
-          channel.nack(message, false, false);
-        });
-    });
+        void Promise.resolve(handler(JSON.parse(message.content.toString())))
+          .then(() => channel.ack(message))
+          .catch((error) => {
+            this.logger.error(
+              `Error handling message from ${queue}: ${error instanceof Error ? error.message : error}`,
+            );
+            channel.nack(message, false, false);
+          });
+      },
+      { noAck: false },
+    );
+
+    this.logger.log(`RabbitMQ consumer registered for queue=${queue} tag=${consumer.consumerTag}`);
   }
 
   private requireChannel(): amqplib.Channel {

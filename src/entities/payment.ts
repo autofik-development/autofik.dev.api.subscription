@@ -33,6 +33,9 @@ export class PaymentTransactionEntity {
   @Column({ nullable: true })
   receiptKey?: string;
 
+  @Column({ nullable: true })
+  approvalDeadline?: Date;
+
   @Column()
   status!: PaymentStatus;
 
@@ -52,6 +55,7 @@ export interface PaymentTransaction {
   transactionHash?: string;
   receiptUrl?: string;
   receiptKey?: string;
+  approvalDeadline?: string;
   status: PaymentStatus;
   paidAt?: string;
   createdAt: string;
@@ -63,4 +67,28 @@ export interface CreatePaymentInput {
   role?: string;
   receiptUrl?: string;
   receiptKey?: string;
+}
+
+export interface PaymentApprovalRequestedEvent {
+  eventType: 'payment.approval.requested';
+  paymentId: string;
+  subscriptionId: string;
+  userId: string;
+  amount: number;
+  currency: string;
+  requestedAt: string;
+  deadline: string;
+}
+
+export interface PaymentApprovalTimeoutEvent {
+  eventType: 'payment.approval.timeout';
+  paymentId: string;
+  subscriptionId: string;
+  userId: string;
+  amount: number;
+  currency: string;
+  requestedAt: string;
+  deadline: string;
+  expiredAt: string;
+  reason: string;
 }
