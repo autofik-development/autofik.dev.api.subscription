@@ -23,6 +23,9 @@ import { SubscriptionService } from './service/subscription';
 import { PaymentService } from './service/payment';
 import { TransactionService } from './service/transaction';
 
+
+// Payment approval subscription and timeout handling are now owned by PaymentService.
+
 @Module({
   imports: [
     TypeOrmModule.forRoot(mongodbConfig()),
