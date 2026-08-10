@@ -12,16 +12,19 @@ import { HealthController } from './controller/health';
 import { SubscriptionEntity } from './entities/subscription';
 import { PaymentTransactionEntity } from './entities/payment';
 import { TransactionEntity } from './entities/transaction';
+import { ProcessedBillingEventEntity } from './entities/billingEvent';
 import { RabbitMQModule } from './utils/rabbitmq.module';
 import { RedisModule } from './utils/redis.module';
 import { S3Service } from './utils/s3Utils';
 import { SubscriptionRepository } from './repository/subscription';
 import { PaymentRepository } from './repository/payment';
 import { TransactionRepository } from './repository/transaction';
+import { ProcessedBillingEventRepository } from './repository/billingEvent';
 import { MedusaPlanService } from './service/medusaPlan';
 import { SubscriptionService } from './service/subscription';
 import { PaymentService } from './service/payment';
 import { TransactionService } from './service/transaction';
+import { BillingEventConsumer } from './consumer/billingEvent';
 
 
 // Payment approval subscription and timeout handling are now owned by PaymentService.
@@ -33,6 +36,7 @@ import { TransactionService } from './service/transaction';
       SubscriptionEntity,
       PaymentTransactionEntity,
       TransactionEntity,
+      ProcessedBillingEventEntity,
     ]),
     RedisModule,
     RabbitMQModule,
@@ -49,10 +53,12 @@ import { TransactionService } from './service/transaction';
     SubscriptionRepository,
     PaymentRepository,
     TransactionRepository,
+    ProcessedBillingEventRepository,
     MedusaPlanService,
     SubscriptionService,
     PaymentService,
     TransactionService,
+    BillingEventConsumer,
     S3Service,
   ],
 })

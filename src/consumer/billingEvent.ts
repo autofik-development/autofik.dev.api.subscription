@@ -1,0 +1,140 @@
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import {
+  SubscriptionApprovedEvent,
+  SubscriptionExpiredEvent,
+} from '../entities/subscriptionEvent';
+import { PlanTier } from '../enum';
+import { ProcessedBillingEventRepository } from '../repository/billingEvent';
+import { SubscriptionRepository } from '../repository/subscription';
+import { RabbitMQService } from '../utils/rabbitmqUtils';
+
+const QUEUE = 'subscription.billing-events';
+const ROUTING_PATTERN = 'billing.*';
+
+type InboundBillingEvent = SubscriptionApprovedEvent | SubscriptionExpiredEvent;
+
+@Injectable()
+export class BillingEventConsumer implements OnModuleInit {
+  private readonly logger = new Logger(BillingEventConsumer.name);
+
+  constructor(
+    private readonly rabbitMQService: RabbitMQService,
+    private readonly subscriptionRepository: SubscriptionRepository,
+    private readonly processedBillingEventRepository: ProcessedBillingEventRepository,
+  ) {}
+
+  async onModuleInit(): Promise<void> {
+    await this.rabbitMQService.subscribe(QUEUE, ROUTING_PATTERN, (payload) =>
+      this.handle(payload as InboundBillingEvent),
+    );
+    this.logger.log(`Listening on queue "${QUEUE}" (${ROUTING_PATTERN})`);
+  }
+
+  private async handle(event: InboundBillingEvent): Promise<void> {
+    switch (event.eventType) {
+      case 'subscription.renewed':
+        await this.handleRenewed(event);
+        return;
+      case 'subscription.plan_changed':
+        await this.handlePlanChanged(event);
+        return;
+      case 'subscription.expired':
+        await this.handleExpired(event as SubscriptionExpiredEvent);
+        return;
+      default:
+        this.logger.debug(
+          `Ignoring unhandled eventType: ${(event as { eventType: string }).eventType}`,
+        );
+    }
+  }
+
+  private async handleRenewed(event: SubscriptionApprovedEvent): Promise<void> {
+    if (await this.processedBillingEventRepository.hasProcessed(event.eventId)) {
+      this.logger.warn(
+        `Duplicate ${event.eventType} event ${event.eventId} for subscription ${event.subscriptionId} — skipped`,
+      );
+      return;
+    }
+
+    const updated = await this.subscriptionRepository.updateFromBillingEvent(
+      event.subscriptionId,
+      {
+        status: 'ACTIVE',
+        expAt: new Date(event.expAt),
+        tokenBalance: event.tokenBalance,
+      },
+    );
+
+    if (!updated) {
+      this.logger.warn(
+        `Subscription ${event.subscriptionId} not found for ${event.eventType} event ${event.eventId}`,
+      );
+      return;
+    }
+
+    await this.processedBillingEventRepository.markProcessed({
+      eventId: event.eventId,
+      eventType: event.eventType,
+      subscriptionId: event.subscriptionId,
+    });
+  }
+
+  private async handlePlanChanged(event: SubscriptionApprovedEvent): Promise<void> {
+    if (await this.processedBillingEventRepository.hasProcessed(event.eventId)) {
+      this.logger.warn(
+        `Duplicate ${event.eventType} event ${event.eventId} for subscription ${event.subscriptionId} — skipped`,
+      );
+      return;
+    }
+
+    const updated = await this.subscriptionRepository.updateFromBillingEvent(
+      event.subscriptionId,
+      {
+        planId: event.planId,
+        tier: event.tier as PlanTier,
+        expAt: new Date(event.expAt),
+        tokenBalance: event.tokenBalance,
+      },
+    );
+
+    if (!updated) {
+      this.logger.warn(
+        `Subscription ${event.subscriptionId} not found for ${event.eventType} event ${event.eventId}`,
+      );
+      return;
+    }
+
+    await this.processedBillingEventRepository.markProcessed({
+      eventId: event.eventId,
+      eventType: event.eventType,
+      subscriptionId: event.subscriptionId,
+    });
+  }
+
+  private async handleExpired(event: SubscriptionExpiredEvent): Promise<void> {
+    if (await this.processedBillingEventRepository.hasProcessed(event.eventId)) {
+      this.logger.warn(
+        `Duplicate ${event.eventType} event ${event.eventId} for subscription ${event.subscriptionId} — skipped`,
+      );
+      return;
+    }
+
+    const updated = await this.subscriptionRepository.updateFromBillingEvent(
+      event.subscriptionId,
+      { status: 'EXPIRED' },
+    );
+
+    if (!updated) {
+      this.logger.warn(
+        `Subscription ${event.subscriptionId} not found for ${event.eventType} event ${event.eventId}`,
+      );
+      return;
+    }
+
+    await this.processedBillingEventRepository.markProcessed({
+      eventId: event.eventId,
+      eventType: event.eventType,
+      subscriptionId: event.subscriptionId,
+    });
+  }
+}

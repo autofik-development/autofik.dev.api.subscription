@@ -115,8 +115,8 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
       ? await this.s3Service.uploadPaymentReceipt(receipt)
       : undefined;
 
-    const receiptUrl = input.receiptUrl ?? uploadedReceipt?.receiptUrl;
-    const receiptKey = input.receiptKey ?? uploadedReceipt?.receiptKey;
+    const receiptUrl = uploadedReceipt?.receiptUrl ?? input.receiptUrl;
+    const receiptKey = uploadedReceipt?.receiptKey ?? input.receiptKey;
 
     const paymentStatus: PaymentTransaction['status'] = receiptUrl || receiptKey ? 'PENDING' : 'DRAFT';
 
