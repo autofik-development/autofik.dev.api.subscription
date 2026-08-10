@@ -124,6 +124,26 @@ export class SubscriptionRepository {
     return this.toSubscription(saved);
   }
 
+  async updateFromBillingEvent(
+    id: string,
+    input: {
+      planId?: string;
+      tier?: PlanTier;
+      status?: SubscriptionStatus;
+      expAt?: Date;
+      tokenBalance?: number;
+    },
+  ): Promise<Subscription | undefined> {
+    const subscription = await this.findSubscriptionEntityById(id);
+    if (!subscription) {
+      return undefined;
+    }
+
+    const updated = this.subscriptionRepository.merge(subscription, input);
+    const saved = await this.subscriptionRepository.save(updated);
+    return this.toSubscription(saved);
+  }
+
   async findSubscriptionsByStatus(
     status?: SubscriptionStatus,
   ): Promise<Subscription[]> {

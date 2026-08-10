@@ -384,6 +384,7 @@ export class SubscriptionService {
       expAt: subscription.expAt,
       approvedBy: subscription.approvedBy ?? '',
       approvedAt: subscription.approvedAt ?? new Date().toISOString(),
+      tokensGranted: plan.tokenCredit,
     };
 
     this.rabbitMQService.publish(event.eventType, event);
