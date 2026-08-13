@@ -261,7 +261,15 @@ export class AdminSubscriptionController {
       type: 'object',
       required: ['reason'],
       properties: {
-        reason: { type: 'string' },
+        reason: {
+          type: 'string',
+          enum: [
+            'INVALID_RECEIPT',
+            'AMOUNT_MISMATCH',
+            'DUPLICATE_RECEIPT',
+            'SUSPECTED_FRAUD',
+          ],
+        },
         adminId: { type: 'string' },
       },
     },

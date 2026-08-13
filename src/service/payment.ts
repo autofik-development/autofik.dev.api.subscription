@@ -118,7 +118,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     const receiptUrl = uploadedReceipt?.receiptUrl ?? input.receiptUrl;
     const receiptKey = uploadedReceipt?.receiptKey ?? input.receiptKey;
 
-    const paymentStatus: PaymentTransaction['status'] = receiptUrl || receiptKey ? 'PENDING' : 'DRAFT';
+    const paymentStatus: PaymentTransaction['status'] = receiptUrl || receiptKey ? 'SUCCESS' : 'DRAFT';
 
     const approvalDeadline = receiptUrl || receiptKey
       ? new Date(Date.now() + Number(process.env.PAYMENT_APPROVAL_TIMEOUT_MS ?? 15 * 60 * 1000))
@@ -136,7 +136,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
       paidAt: new Date(),
     });
 
-    if (approvalDeadline && paymentStatus === 'PENDING') {
+    if (approvalDeadline) {
       this.publishPaymentApprovalRequested(payment, approvalDeadline);
     }
 
@@ -229,6 +229,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
       userId: payment.userId,
       amount: payment.amount,
       currency: payment.currency,
+      status: payment.status,
       requestedAt: payment.createdAt,
       deadline: approvalDeadline.toISOString(),
     };
@@ -254,7 +255,6 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
 
     await this.paymentRepository.updatePaymentApproval(payment.id, {
       approvalDeadline: new Date(event.deadline),
-      status: 'PENDING',
     });
   }
 
