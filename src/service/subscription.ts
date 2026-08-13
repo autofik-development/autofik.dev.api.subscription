@@ -18,6 +18,7 @@ import {
 import { PaymentTransaction } from '../entities/payment';
 import { Transaction } from '../entities/transaction';
 import { SubscriptionApprovedEvent } from '../entities/subscriptionEvent';
+import { RejectionReason } from '../enum';
 import { SubscriptionRepository } from '../repository/subscription';
 import { RabbitMQService } from '../utils/rabbitmqUtils';
 import { RedisService } from '../utils/redisUtils';
@@ -26,6 +27,12 @@ import { PaymentService } from './payment';
 import { TransactionService } from './transaction';
 
 const CACHE_TTL_SECONDS = 60;
+const REJECTION_REASONS: RejectionReason[] = [
+  'INVALID_RECEIPT',
+  'AMOUNT_MISMATCH',
+  'DUPLICATE_RECEIPT',
+  'SUSPECTED_FRAUD',
+];
 
 export interface AdminSubscriptionDetail {
   subscription: Subscription;
@@ -241,8 +248,10 @@ export class SubscriptionService {
   ): Promise<AdminSubscriptionDetail> {
     this.assertObjectId(subscriptionId, 'subscriptionId');
 
-    if (!input.reason?.trim()) {
-      throw new BadRequestException('Rejection reason is required');
+    if (!REJECTION_REASONS.includes(input.reason)) {
+      throw new BadRequestException(
+        `reason must be one of: ${REJECTION_REASONS.join(', ')}`,
+      );
     }
 
     const detail = await this.getAdminSubscriptionDetail(
@@ -273,7 +282,7 @@ export class SubscriptionService {
           status: 'REJECTED',
           approvedBy: adminId,
           approvedAt: new Date(),
-          rejectionReason: input.reason.trim(),
+          rejectionReason: input.reason,
         },
       );
 

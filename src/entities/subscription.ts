@@ -9,6 +9,7 @@ import {
 import type {
   BillingCycle,
   PlanTier,
+  RejectionReason,
   SubscriptionStatus,
   UserRole,
 } from '../enum';
@@ -76,7 +77,7 @@ export class SubscriptionEntity {
   tokenBalance?: number;
 
   @Column({ nullable: true })
-  rejectionReason?: string;
+  rejectionReason?: RejectionReason;
 
   @Column({ nullable: true })
   startAt?: Date;
@@ -107,7 +108,7 @@ export interface Subscription {
   tier: PlanTier;
   status: SubscriptionStatus;
   tokenBalance?: number;
-  rejectionReason?: string;
+  rejectionReason?: RejectionReason;
   startAt?: string;
   expAt?: string;
   transactionHash?: string;
@@ -129,7 +130,7 @@ export interface ChangeSubscriptionPlanInput {
 }
 
 export interface RejectSubscriptionInput {
-  reason: string;
+  reason: RejectionReason;
   adminId?: string;
 }
 

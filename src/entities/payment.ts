@@ -76,6 +76,7 @@ export interface PaymentApprovalRequestedEvent {
   userId: string;
   amount: number;
   currency: string;
+  status: PaymentStatus;
   requestedAt: string;
   deadline: string;
 }

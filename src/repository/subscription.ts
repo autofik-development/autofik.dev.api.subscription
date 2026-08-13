@@ -6,7 +6,7 @@ import {
   Subscription,
   SubscriptionEntity,
 } from '../entities/subscription';
-import { PlanTier, SubscriptionStatus, UserRole } from '../enum';
+import { PlanTier, RejectionReason, SubscriptionStatus, UserRole } from '../enum';
 
 @Injectable()
 export class SubscriptionRepository {
@@ -108,7 +108,7 @@ export class SubscriptionRepository {
       approvedBy?: string;
       approvedAt?: Date;
       tokenBalance?: number;
-      rejectionReason?: string;
+      rejectionReason?: RejectionReason;
       startAt?: Date;
       expAt?: Date;
       transactionHash?: string;

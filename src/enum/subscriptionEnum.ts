@@ -9,3 +9,8 @@ export type SubscriptionStatus =
   | 'CANCELLED'
   | 'REJECTED';
 export type PaymentStatus = 'DRAFT' | 'PENDING' | 'SUCCESS' | 'FAILED' | 'REFUNDED';
+export type RejectionReason =
+  | 'INVALID_RECEIPT'
+  | 'AMOUNT_MISMATCH'
+  | 'DUPLICATE_RECEIPT'
+  | 'SUSPECTED_FRAUD';
