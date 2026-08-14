@@ -14,3 +14,22 @@ export type RejectionReason =
   | 'AMOUNT_MISMATCH'
   | 'DUPLICATE_RECEIPT'
   | 'SUSPECTED_FRAUD';
+
+
+export type SubscriptionState =
+  | 'CREATED'
+  | 'PAYMENT_SUBMITTED'
+  | 'PAYMENT_PENDING_APPROVAL'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'EXPIRED'
+  | 'CANCELLED';
+
+
+export type BillingState =
+  | 'CREATED'
+  | 'PAYMENT_SUBMITTED'
+  | 'PENDING_APPROVAL'
+  | 'APPROVED'
+  | 'FAILED'
+  | 'TIMEOUT';

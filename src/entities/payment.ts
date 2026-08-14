@@ -5,7 +5,7 @@ import {
   Entity,
   ObjectIdColumn,
 } from 'typeorm';
-import type { PaymentStatus } from '../enum';
+import type { BillingState, PaymentStatus } from '../enum';
 
 @Entity('payment_transactions')
 export class PaymentTransactionEntity {
@@ -39,6 +39,9 @@ export class PaymentTransactionEntity {
   @Column()
   status!: PaymentStatus;
 
+  @Column()
+  billingState!: BillingState;
+
   @Column({ nullable: true })
   paidAt?: Date;
 
@@ -57,6 +60,8 @@ export interface PaymentTransaction {
   receiptKey?: string;
   approvalDeadline?: string;
   status: PaymentStatus;
+  /** Billing microservice lifecycle state — tracks the billing flow independently of payment status. */
+  billingState: BillingState;
   paidAt?: string;
   createdAt: string;
 }

@@ -60,6 +60,7 @@ export class BillingEventConsumer implements OnModuleInit {
       event.subscriptionId,
       {
         status: 'ACTIVE',
+        state: 'APPROVED',
         expAt: new Date(event.expAt),
         tokenBalance: event.tokenBalance,
       },
@@ -92,6 +93,8 @@ export class BillingEventConsumer implements OnModuleInit {
       {
         planId: event.planId,
         tier: event.tier as PlanTier,
+        status: 'ACTIVE',
+        state: 'APPROVED',
         expAt: new Date(event.expAt),
         tokenBalance: event.tokenBalance,
       },
@@ -121,7 +124,7 @@ export class BillingEventConsumer implements OnModuleInit {
 
     const updated = await this.subscriptionRepository.updateFromBillingEvent(
       event.subscriptionId,
-      { status: 'EXPIRED' },
+      { status: 'EXPIRED', state: 'EXPIRED' },
     );
 
     if (!updated) {

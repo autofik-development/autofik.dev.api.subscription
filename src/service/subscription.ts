@@ -212,6 +212,7 @@ export class SubscriptionService {
         detail.subscription.id,
         {
           status: 'ACTIVE',
+          state: 'APPROVED',
           approvedBy: adminId,
           approvedAt: now,
           tokenBalance: detail.plan.tokenCredit || undefined,
@@ -280,6 +281,7 @@ export class SubscriptionService {
         detail.subscription.id,
         {
           status: 'REJECTED',
+          state: 'REJECTED',
           approvedBy: adminId,
           approvedAt: new Date(),
           rejectionReason: input.reason,
