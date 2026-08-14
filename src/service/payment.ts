@@ -36,6 +36,7 @@ export interface CreatePaymentRecordInput {
   receiptKey?: string;
   approvalDeadline?: Date;
   status: PaymentTransaction['status'];
+  billingState: import('../enum').BillingState;
   paidAt: Date;
 }
 
@@ -119,6 +120,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     const receiptKey = uploadedReceipt?.receiptKey ?? input.receiptKey;
 
     const paymentStatus: PaymentTransaction['status'] = receiptUrl || receiptKey ? 'SUCCESS' : 'DRAFT';
+    const billingState = receiptUrl || receiptKey ? 'PAYMENT_SUBMITTED' : 'CREATED';
 
     const approvalDeadline = receiptUrl || receiptKey
       ? new Date(Date.now() + Number(process.env.PAYMENT_APPROVAL_TIMEOUT_MS ?? 15 * 60 * 1000))
@@ -133,6 +135,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
       receiptKey,
       approvalDeadline,
       status: paymentStatus,
+      billingState,
       paidAt: new Date(),
     });
 
@@ -151,11 +154,17 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
         );
       }
 
-      const pendingSubscription = await this.subscriptionRepository.updateSubscriptionStatus(subscription.id, { status: 'PENDING' });
+      const pendingSubscription = await this.subscriptionRepository.updateSubscriptionStatus(subscription.id, {
+        status: 'PENDING',
+        state: 'PAYMENT_PENDING_APPROVAL',
+      });
       if (!pendingSubscription) {
         throw new NotFoundException(`Subscription with id ${subscription.id} not found`);
       }
       updatedSubscription = pendingSubscription;
+
+      // Advance billing state to PENDING_APPROVAL now that the approval deadline is set
+      await this.paymentRepository.updateBillingState(payment.id, 'PENDING_APPROVAL');
     }
 
     await this.redisService.del(this.subscriptionCacheKey(subscription.id));
@@ -271,6 +280,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     for (const payment of expiredPayments) {
       try {
         await this.paymentRepository.updatePaymentStatus(payment.id, 'FAILED');
+        await this.paymentRepository.updateBillingState(payment.id, 'TIMEOUT');
 
         const subscription = await this.subscriptionRepository.findSubscriptionById(
           payment.subscriptionId,
@@ -278,6 +288,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
 
         await this.subscriptionRepository.updateSubscriptionStatus(payment.subscriptionId, {
           status: 'EXPIRED',
+          state: 'EXPIRED',
         });
 
         if (subscription?.transactionId) {

@@ -6,7 +6,7 @@ import {
   Subscription,
   SubscriptionEntity,
 } from '../entities/subscription';
-import { PlanTier, RejectionReason, SubscriptionStatus, UserRole } from '../enum';
+import { PlanTier, RejectionReason, SubscriptionState, SubscriptionStatus, UserRole } from '../enum';
 
 @Injectable()
 export class SubscriptionRepository {
@@ -27,6 +27,7 @@ export class SubscriptionRepository {
       planId: input.planId,
       tier: input.tier,
       status: 'DRAFT',
+      state: 'CREATED',
     });
 
     const saved = await this.subscriptionRepository.save(subscription);
@@ -105,6 +106,7 @@ export class SubscriptionRepository {
     id: string,
     input: {
       status: SubscriptionStatus;
+      state?: SubscriptionState;
       approvedBy?: string;
       approvedAt?: Date;
       tokenBalance?: number;
@@ -130,6 +132,7 @@ export class SubscriptionRepository {
       planId?: string;
       tier?: PlanTier;
       status?: SubscriptionStatus;
+      state?: SubscriptionState;
       expAt?: Date;
       tokenBalance?: number;
     },
@@ -168,6 +171,7 @@ export class SubscriptionRepository {
       userRole: subscription.userRole,
       tier: subscription.tier,
       status: subscription.status,
+      state: subscription.state,
       tokenBalance: subscription.tokenBalance,
       rejectionReason: subscription.rejectionReason,
       startAt: this.toOptionalISOString(subscription.startAt),

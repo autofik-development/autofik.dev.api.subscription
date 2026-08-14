@@ -10,6 +10,7 @@ import type {
   BillingCycle,
   PlanTier,
   RejectionReason,
+  SubscriptionState,
   SubscriptionStatus,
   UserRole,
 } from '../enum';
@@ -73,6 +74,9 @@ export class SubscriptionEntity {
   @Column()
   status!: SubscriptionStatus;
 
+  @Column()
+  state!: SubscriptionState;
+
   @Column({ nullable: true })
   tokenBalance?: number;
 
@@ -107,6 +111,8 @@ export interface Subscription {
   userRole: UserRole;
   tier: PlanTier;
   status: SubscriptionStatus;
+  /** Microservice lifecycle state — tracks the end-to-end flow independently of status. */
+  state: SubscriptionState;
   tokenBalance?: number;
   rejectionReason?: RejectionReason;
   startAt?: string;

@@ -7,7 +7,7 @@ import {
   PaymentTransaction,
   PaymentTransactionEntity,
 } from '../entities/payment';
-import { PaymentStatus } from '../enum';
+import { BillingState, PaymentStatus } from '../enum';
 
 @Injectable()
 export class PaymentRepository {
@@ -26,6 +26,7 @@ export class PaymentRepository {
     receiptKey?: string;
     approvalDeadline?: Date;
     status: PaymentStatus;
+    billingState: BillingState;
     paidAt?: Date;
   }): Promise<PaymentTransaction> {
     const payment = this.paymentRepository.create({
@@ -38,6 +39,7 @@ export class PaymentRepository {
       receiptKey: input.receiptKey,
       approvalDeadline: input.approvalDeadline,
       status: input.status,
+      billingState: input.billingState,
       paidAt: input.paidAt,
     });
 
@@ -121,6 +123,23 @@ export class PaymentRepository {
       .map((payment) => this.toPayment(payment));
   }
 
+  async updateBillingState(
+    id: string,
+    billingState: BillingState,
+  ): Promise<PaymentTransaction | undefined> {
+    const payment = await this.paymentRepository.findOneBy(
+      this.byObjectId<PaymentTransactionEntity>(id),
+    );
+
+    if (!payment) {
+      return undefined;
+    }
+
+    const updated = this.paymentRepository.merge(payment, { billingState });
+    const saved = await this.paymentRepository.save(updated);
+    return this.toPayment(saved);
+  }
+
   private toPayment(payment: PaymentTransactionEntity): PaymentTransaction {
     return {
       id: payment.id.toHexString(),
@@ -133,6 +152,7 @@ export class PaymentRepository {
       receiptKey: payment.receiptKey,
       approvalDeadline: this.toOptionalISOString(payment.approvalDeadline),
       status: payment.status,
+      billingState: payment.billingState,
       paidAt: this.toOptionalISOString(payment.paidAt),
       createdAt: this.toISOString(payment.createdAt),
     };
