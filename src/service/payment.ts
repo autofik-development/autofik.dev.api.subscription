@@ -10,10 +10,7 @@ import {
 
 // into the payment service. Removed the separate PaymentApprovalCheckerService
 import { ObjectId } from 'mongodb';
-import {
-  CurrentUser,
-  Subscription,
-} from '../entities/subscription';
+import { CurrentUser, Subscription } from '../entities/subscription';
 import {
   CreatePaymentInput,
   PaymentTransaction,
@@ -47,7 +44,9 @@ export interface PaymentSubmission {
 
 const APPROVAL_QUEUE = 'payment.approval.requested.queue';
 const APPROVAL_ROUTING_KEY = 'payment.approval.requested';
-const CHECK_INTERVAL_MS = Number(process.env.PAYMENT_APPROVAL_CHECK_INTERVAL_MS ?? 60 * 1000);
+const CHECK_INTERVAL_MS = Number(
+  process.env.PAYMENT_APPROVAL_CHECK_INTERVAL_MS ?? 60 * 1000,
+);
 
 @Injectable()
 export class PaymentService implements OnModuleInit, OnModuleDestroy {
@@ -70,7 +69,10 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
       await this.rabbitMQService.subscribe(
         APPROVAL_QUEUE,
         APPROVAL_ROUTING_KEY,
-        async (payload) => this.handleApprovalRequested(payload as PaymentApprovalRequestedEvent),
+        async (payload) =>
+          this.handleApprovalRequested(
+            payload as PaymentApprovalRequestedEvent,
+          ),
       );
     } catch (error) {
       this.logger.error(
@@ -84,7 +86,9 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
       CHECK_INTERVAL_MS,
     );
 
-    this.logger.log(`Payment approval checker initialized (interval=${CHECK_INTERVAL_MS}ms)`);
+    this.logger.log(
+      `Payment approval checker initialized (interval=${CHECK_INTERVAL_MS}ms)`,
+    );
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -100,17 +104,26 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
   ): Promise<PaymentSubmission> {
     this.assertObjectId(input.subscriptionId, 'subscriptionId');
 
-    const subscription = await this.getOwnedSubscription(user, input.subscriptionId);
+    const subscription = await this.getOwnedSubscription(
+      user,
+      input.subscriptionId,
+    );
 
     if (subscription.status !== 'DRAFT') {
-      throw new BadRequestException('Payment can only be submitted for a draft subscription');
+      throw new BadRequestException(
+        'Payment can only be submitted for a draft subscription',
+      );
     }
 
     if (!subscription.transactionId) {
-      throw new NotFoundException(`Transaction for subscription ${subscription.id} not found`);
+      throw new NotFoundException(
+        `Transaction for subscription ${subscription.id} not found`,
+      );
     }
 
-    const transaction = await this.transactionService.getTransaction(subscription.transactionId);
+    const transaction = await this.transactionService.getTransaction(
+      subscription.transactionId,
+    );
 
     const uploadedReceipt = receipt
       ? await this.s3Service.uploadPaymentReceipt(receipt)
@@ -119,12 +132,18 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     const receiptUrl = uploadedReceipt?.receiptUrl ?? input.receiptUrl;
     const receiptKey = uploadedReceipt?.receiptKey ?? input.receiptKey;
 
-    const paymentStatus: PaymentTransaction['status'] = receiptUrl || receiptKey ? 'SUCCESS' : 'DRAFT';
-    const billingState = receiptUrl || receiptKey ? 'PAYMENT_SUBMITTED' : 'CREATED';
+    const paymentStatus: PaymentTransaction['status'] =
+      receiptUrl || receiptKey ? 'SUCCESS' : 'DRAFT';
+    const billingState =
+      receiptUrl || receiptKey ? 'PAYMENT_SUBMITTED' : 'CREATED';
 
-    const approvalDeadline = receiptUrl || receiptKey
-      ? new Date(Date.now() + Number(process.env.PAYMENT_APPROVAL_TIMEOUT_MS ?? 15 * 60 * 1000))
-      : undefined;
+    const approvalDeadline =
+      receiptUrl || receiptKey
+        ? new Date(
+            Date.now() +
+              Number(process.env.PAYMENT_APPROVAL_TIMEOUT_MS ?? 15 * 60 * 1000),
+          )
+        : undefined;
 
     const payment = await this.createPayment({
       subscriptionId: subscription.id,
@@ -154,17 +173,26 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
         );
       }
 
-      const pendingSubscription = await this.subscriptionRepository.updateSubscriptionStatus(subscription.id, {
-        status: 'PENDING',
-        state: 'PAYMENT_PENDING_APPROVAL',
-      });
+      const pendingSubscription =
+        await this.subscriptionRepository.updateSubscriptionStatus(
+          subscription.id,
+          {
+            status: 'PENDING',
+            state: 'PAYMENT_PENDING_APPROVAL',
+          },
+        );
       if (!pendingSubscription) {
-        throw new NotFoundException(`Subscription with id ${subscription.id} not found`);
+        throw new NotFoundException(
+          `Subscription with id ${subscription.id} not found`,
+        );
       }
       updatedSubscription = pendingSubscription;
 
       // Advance billing state to PENDING_APPROVAL now that the approval deadline is set
-      await this.paymentRepository.updateBillingState(payment.id, 'PENDING_APPROVAL');
+      await this.paymentRepository.updateBillingState(
+        payment.id,
+        'PENDING_APPROVAL',
+      );
     }
 
     await this.redisService.del(this.subscriptionCacheKey(subscription.id));
@@ -185,8 +213,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
   ): Promise<PaymentTransaction> {
     this.assertObjectId(paymentId, 'paymentId');
 
-    const payment =
-      await this.paymentRepository.findPaymentById(paymentId);
+    const payment = await this.paymentRepository.findPaymentById(paymentId);
     if (!payment) {
       throw new NotFoundException(`Payment with id ${paymentId} not found`);
     }
@@ -249,12 +276,16 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  private async handleApprovalRequested(event: PaymentApprovalRequestedEvent): Promise<void> {
+  private async handleApprovalRequested(
+    event: PaymentApprovalRequestedEvent,
+  ): Promise<void> {
     this.logger.log(
       `Received approval requested event for paymentId=${event.paymentId} subscriptionId=${event.subscriptionId}`,
     );
 
-    const payment = await this.paymentRepository.findPaymentById(event.paymentId);
+    const payment = await this.paymentRepository.findPaymentById(
+      event.paymentId,
+    );
     if (!payment) {
       this.logger.warn(
         `Payment not found for approval requested event: paymentId=${event.paymentId}`,
@@ -269,27 +300,34 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
 
   private async checkTimeouts(): Promise<void> {
     const now = new Date();
-    const expiredPayments = await this.paymentRepository.findPendingPaymentsPastDeadline(now);
+    const expiredPayments =
+      await this.paymentRepository.findPendingPaymentsPastDeadline(now);
 
     if (expiredPayments.length === 0) {
       return;
     }
 
-    this.logger.log(`Found ${expiredPayments.length} pending payment(s) past deadline`);
+    this.logger.log(
+      `Found ${expiredPayments.length} pending payment(s) past deadline`,
+    );
 
     for (const payment of expiredPayments) {
       try {
         await this.paymentRepository.updatePaymentStatus(payment.id, 'FAILED');
         await this.paymentRepository.updateBillingState(payment.id, 'TIMEOUT');
 
-        const subscription = await this.subscriptionRepository.findSubscriptionById(
-          payment.subscriptionId,
-        );
+        const subscription =
+          await this.subscriptionRepository.findSubscriptionById(
+            payment.subscriptionId,
+          );
 
-        await this.subscriptionRepository.updateSubscriptionStatus(payment.subscriptionId, {
-          status: 'EXPIRED',
-          state: 'EXPIRED',
-        });
+        await this.subscriptionRepository.updateSubscriptionStatus(
+          payment.subscriptionId,
+          {
+            status: 'EXPIRED',
+            state: 'EXPIRED',
+          },
+        );
 
         if (subscription?.transactionId) {
           await this.transactionService.updateTransactionStatus(
@@ -312,7 +350,9 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
         };
 
         this.rabbitMQService.publish(timeoutEvent.eventType, timeoutEvent);
-        this.logger.log(`Published payment.approval.timeout for paymentId=${payment.id}`);
+        this.logger.log(
+          `Published payment.approval.timeout for paymentId=${payment.id}`,
+        );
       } catch (error) {
         this.logger.error(
           `Error handling approval timeout for paymentId=${payment.id}: ${error instanceof Error ? error.message : error}`,

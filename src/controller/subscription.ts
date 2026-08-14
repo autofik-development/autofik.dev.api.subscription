@@ -87,7 +87,11 @@ export class PlanController {
       publishableKey,
     );
 
-    return successResponse(plan, 'Plan retrieved successfully', 'PLAN_GET_SUCCESS');
+    return successResponse(
+      plan,
+      'Plan retrieved successfully',
+      'PLAN_GET_SUCCESS',
+    );
   }
 }
 
@@ -187,7 +191,9 @@ export class AdminSubscriptionController {
   constructor(private readonly subscriptionService: SubscriptionService) {}
 
   @Get()
-  @ApiOperation({ summary: 'List subscriptions, optionally filtered by status' })
+  @ApiOperation({
+    summary: 'List subscriptions, optionally filtered by status',
+  })
   @ApiQuery({
     name: 'status',
     required: false,

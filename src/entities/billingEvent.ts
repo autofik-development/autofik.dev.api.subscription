@@ -1,7 +1,6 @@
 import { ObjectId } from 'mongodb';
 import { Column, CreateDateColumn, Entity, ObjectIdColumn } from 'typeorm';
 
-
 @Entity('processed_billing_events')
 export class ProcessedBillingEventEntity {
   @ObjectIdColumn()

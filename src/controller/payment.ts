@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Headers, Param, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Param,
+  Post,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBody,
@@ -97,7 +106,10 @@ export class PaymentController {
       role: (userRole?.trim().toUpperCase() as UserRole) ?? DEFAULT_TEMP_ROLE,
     };
 
-    const payment = await this.paymentService.getPayment(currentUser, paymentId);
+    const payment = await this.paymentService.getPayment(
+      currentUser,
+      paymentId,
+    );
 
     return successResponse(
       payment,

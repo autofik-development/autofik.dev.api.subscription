@@ -66,7 +66,9 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
     await this.readyPromise;
     const channel = this.requireChannel();
 
-    this.logger.log(`Subscribing to RabbitMQ queue=${queue} routingKey=${routingKey}`);
+    this.logger.log(
+      `Subscribing to RabbitMQ queue=${queue} routingKey=${routingKey}`,
+    );
     await channel.assertQueue(queue, { durable: true });
     await channel.bindQueue(queue, this.config.exchange, routingKey);
 
@@ -89,7 +91,9 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
       { noAck: false },
     );
 
-    this.logger.log(`RabbitMQ consumer registered for queue=${queue} tag=${consumer.consumerTag}`);
+    this.logger.log(
+      `RabbitMQ consumer registered for queue=${queue} tag=${consumer.consumerTag}`,
+    );
   }
 
   private requireChannel(): amqplib.Channel {

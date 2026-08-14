@@ -86,13 +86,14 @@ export class SubscriptionService {
       tier: plan.tier,
     });
 
-    const transaction = await this.transactionService.createSubscriptionTransaction({
-      subscriptionId: subscription.id,
-      userId: user.id,
-      planId: plan.id,
-      amount: plan.price,
-      currency: plan.currency ?? 'USD',
-    });
+    const transaction =
+      await this.transactionService.createSubscriptionTransaction({
+        subscriptionId: subscription.id,
+        userId: user.id,
+        planId: plan.id,
+        amount: plan.price,
+        currency: plan.currency ?? 'USD',
+      });
 
     const linkedSubscription =
       await this.subscriptionRepository.updateSubscriptionTransactionId(

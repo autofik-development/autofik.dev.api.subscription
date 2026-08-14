@@ -49,7 +49,9 @@ export class BillingEventConsumer implements OnModuleInit {
   }
 
   private async handleRenewed(event: SubscriptionApprovedEvent): Promise<void> {
-    if (await this.processedBillingEventRepository.hasProcessed(event.eventId)) {
+    if (
+      await this.processedBillingEventRepository.hasProcessed(event.eventId)
+    ) {
       this.logger.warn(
         `Duplicate ${event.eventType} event ${event.eventId} for subscription ${event.subscriptionId} — skipped`,
       );
@@ -80,8 +82,12 @@ export class BillingEventConsumer implements OnModuleInit {
     });
   }
 
-  private async handlePlanChanged(event: SubscriptionApprovedEvent): Promise<void> {
-    if (await this.processedBillingEventRepository.hasProcessed(event.eventId)) {
+  private async handlePlanChanged(
+    event: SubscriptionApprovedEvent,
+  ): Promise<void> {
+    if (
+      await this.processedBillingEventRepository.hasProcessed(event.eventId)
+    ) {
       this.logger.warn(
         `Duplicate ${event.eventType} event ${event.eventId} for subscription ${event.subscriptionId} — skipped`,
       );
@@ -115,7 +121,9 @@ export class BillingEventConsumer implements OnModuleInit {
   }
 
   private async handleExpired(event: SubscriptionExpiredEvent): Promise<void> {
-    if (await this.processedBillingEventRepository.hasProcessed(event.eventId)) {
+    if (
+      await this.processedBillingEventRepository.hasProcessed(event.eventId)
+    ) {
       this.logger.warn(
         `Duplicate ${event.eventType} event ${event.eventId} for subscription ${event.subscriptionId} — skipped`,
       );

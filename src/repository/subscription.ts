@@ -2,11 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { MongoRepository } from 'typeorm';
 import { ObjectId } from 'mongodb';
+import { Subscription, SubscriptionEntity } from '../entities/subscription';
 import {
-  Subscription,
-  SubscriptionEntity,
-} from '../entities/subscription';
-import { PlanTier, RejectionReason, SubscriptionState, SubscriptionStatus, UserRole } from '../enum';
+  PlanTier,
+  RejectionReason,
+  SubscriptionState,
+  SubscriptionStatus,
+  UserRole,
+} from '../enum';
 
 @Injectable()
 export class SubscriptionRepository {

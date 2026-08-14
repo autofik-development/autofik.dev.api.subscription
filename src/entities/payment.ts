@@ -1,10 +1,5 @@
 import { ObjectId } from 'mongodb';
-import {
-  Column,
-  CreateDateColumn,
-  Entity,
-  ObjectIdColumn,
-} from 'typeorm';
+import { Column, CreateDateColumn, Entity, ObjectIdColumn } from 'typeorm';
 import type { BillingState, PaymentStatus } from '../enum';
 
 @Entity('payment_transactions')

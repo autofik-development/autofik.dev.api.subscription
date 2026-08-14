@@ -26,7 +26,6 @@ import { PaymentService } from './service/payment';
 import { TransactionService } from './service/transaction';
 import { BillingEventConsumer } from './consumer/billingEvent';
 
-
 // Payment approval subscription and timeout handling are now owned by PaymentService.
 
 @Module({
