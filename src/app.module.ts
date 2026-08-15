@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { mongodbConfig } from './config/mongodbConfig';
 import {
@@ -25,6 +25,8 @@ import { SubscriptionService } from './service/subscription';
 import { PaymentService } from './service/payment';
 import { TransactionService } from './service/transaction';
 import { BillingEventConsumer } from './consumer/billingEvent';
+import { MicroserviceTokenSdk } from './sdk/microserviceTokenSdk';
+import { AuthMiddleware } from './middleware/authMiddleware';
 
 // Payment approval subscription and timeout handling are now owned by PaymentService.
 
@@ -55,10 +57,19 @@ import { BillingEventConsumer } from './consumer/billingEvent';
     ProcessedBillingEventRepository,
     MedusaPlanService,
     SubscriptionService,
+    MicroserviceTokenSdk,
     PaymentService,
     TransactionService,
     BillingEventConsumer,
     S3Service,
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    // SubscriptionController's create/changePlan/me routes are the only
+    // ones that resolve an identity - PlanController and
+    // AdminSubscriptionController are unauthenticated/admin-only and stay
+    // untouched.
+    consumer.apply(AuthMiddleware).forRoutes(SubscriptionController);
+  }
+}

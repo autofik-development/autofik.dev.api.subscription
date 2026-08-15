@@ -125,14 +125,10 @@ export interface Subscription {
 
 export interface CreateSubscriptionInput {
   planId: string;
-  userId?: string;
-  role?: string;
 }
 
 export interface ChangeSubscriptionPlanInput {
   planId: string;
-  userId?: string;
-  role?: string;
 }
 
 export interface RejectSubscriptionInput {
