@@ -170,9 +170,15 @@ export class SubscriptionController {
   @Get('me')
   @ApiOperation({ summary: `Get the caller's current subscription` })
   @ApiHeader(AUTHORIZATION_HEADER)
-  async findCurrent(@AuthUser() user: CurrentUser) {
-    const subscription =
-      await this.subscriptionService.getCurrentSubscription(user);
+  @ApiHeader(PUBLISHABLE_KEY_HEADER)
+  async findCurrent(
+    @AuthUser() user: CurrentUser,
+    @Headers('x-publishable-api-key') publishableKey?: string,
+  ) {
+    const subscription = await this.subscriptionService.getCurrentSubscription(
+      user,
+      publishableKey,
+    );
 
     return successResponse(
       subscription,

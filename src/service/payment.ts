@@ -10,13 +10,19 @@ import {
 
 // into the payment service. Removed the separate PaymentApprovalCheckerService
 import { ObjectId } from 'mongodb';
+import { randomUUID } from 'crypto';
 import { CurrentUser, Subscription } from '../entities/subscription';
+import type { SubscriptionState } from '../enum';
 import {
   CreatePaymentInput,
   PaymentTransaction,
   PaymentApprovalRequestedEvent,
   PaymentApprovalTimeoutEvent,
 } from '../entities/payment';
+import {
+  SubscriptionExpiredEvent,
+  SubscriptionPendingApprovalEvent,
+} from '../entities/subscriptionEvent';
 import { PaymentRepository } from '../repository/payment';
 import { SubscriptionRepository } from '../repository/subscription';
 import { RedisService } from '../utils/redisUtils';
@@ -46,6 +52,9 @@ const APPROVAL_QUEUE = 'payment.approval.requested.queue';
 const APPROVAL_ROUTING_KEY = 'payment.approval.requested';
 const CHECK_INTERVAL_MS = Number(
   process.env.PAYMENT_APPROVAL_CHECK_INTERVAL_MS ?? 60 * 1000,
+);
+const APPROVAL_TIMEOUT_MS = Number(
+  process.env.PAYMENT_APPROVAL_TIMEOUT_MS ?? 24 * 60 * 60 * 1000,
 );
 
 @Injectable()
@@ -139,10 +148,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
 
     const approvalDeadline =
       receiptUrl || receiptKey
-        ? new Date(
-            Date.now() +
-              Number(process.env.PAYMENT_APPROVAL_TIMEOUT_MS ?? 15 * 60 * 1000),
-          )
+        ? new Date(Date.now() + APPROVAL_TIMEOUT_MS)
         : undefined;
 
     const payment = await this.createPayment({
@@ -193,6 +199,8 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
         payment.id,
         'PENDING_APPROVAL',
       );
+
+      this.publishSubscriptionPendingApproval(updatedSubscription, payment);
     }
 
     await this.redisService.del(this.subscriptionCacheKey(subscription.id));
@@ -276,6 +284,57 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  private publishSubscriptionPendingApproval(
+    subscription: Subscription,
+    payment: PaymentTransaction,
+  ): void {
+    if (!payment.approvalDeadline) {
+      this.logger.warn(
+        `Skipping subscription.pending_approval publish for subscriptionId=${subscription.id}: no approval deadline`,
+      );
+      return;
+    }
+
+    const event: SubscriptionPendingApprovalEvent = {
+      eventType: 'subscription.pending_approval',
+      eventId: randomUUID(),
+      subscriptionId: subscription.id,
+      userId: subscription.userId,
+      paymentId: payment.id,
+      state: subscription.state,
+      amount: payment.amount,
+      currency: payment.currency,
+      submittedAt: payment.paidAt ?? payment.createdAt,
+      approvalDeadline: payment.approvalDeadline,
+    };
+
+    this.rabbitMQService.publish(event.eventType, event);
+    this.logger.log(
+      `subscription.pending_approval published subscriptionId=${subscription.id} userId=${subscription.userId} deadline=${event.approvalDeadline}`,
+    );
+  }
+
+  private publishSubscriptionExpired(
+    subscriptionId: string,
+    userId: string,
+    state: SubscriptionState,
+    expiredAt: Date,
+  ): void {
+    const event: SubscriptionExpiredEvent = {
+      eventType: 'subscription.expired',
+      eventId: randomUUID(),
+      subscriptionId,
+      userId,
+      state,
+      expiredAt: expiredAt.toISOString(),
+    };
+
+    this.rabbitMQService.publish(event.eventType, event);
+    this.logger.log(
+      `subscription.expired published subscriptionId=${subscriptionId} userId=${userId}`,
+    );
+  }
+
   private async handleApprovalRequested(
     event: PaymentApprovalRequestedEvent,
   ): Promise<void> {
@@ -352,6 +411,17 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
         this.rabbitMQService.publish(timeoutEvent.eventType, timeoutEvent);
         this.logger.log(
           `Published payment.approval.timeout for paymentId=${payment.id}`,
+        );
+
+        this.publishSubscriptionExpired(
+          payment.subscriptionId,
+          payment.userId,
+          'EXPIRED',
+          now,
+        );
+
+        await this.redisService.del(
+          this.subscriptionCacheKey(payment.subscriptionId),
         );
       } catch (error) {
         this.logger.error(

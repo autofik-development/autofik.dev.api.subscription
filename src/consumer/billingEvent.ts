@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import {
   SubscriptionApprovedEvent,
+  SubscriptionEventType,
   SubscriptionExpiredEvent,
 } from '../entities/subscriptionEvent';
 import { PlanTier } from '../enum';
@@ -11,7 +12,20 @@ import { RabbitMQService } from '../utils/rabbitmqUtils';
 const QUEUE = 'subscription.billing-events';
 const ROUTING_PATTERN = 'billing.*';
 
-type InboundBillingEvent = SubscriptionApprovedEvent | SubscriptionExpiredEvent;
+type SubscriptionRenewedEvent = Omit<SubscriptionApprovedEvent, 'eventType'> & {
+  eventType: Extract<SubscriptionEventType, 'subscription.renewed'>;
+};
+type SubscriptionPlanChangedEvent = Omit<
+  SubscriptionApprovedEvent,
+  'eventType'
+> & {
+  eventType: Extract<SubscriptionEventType, 'subscription.plan_changed'>;
+};
+
+type InboundBillingEvent =
+  | SubscriptionRenewedEvent
+  | SubscriptionPlanChangedEvent
+  | SubscriptionExpiredEvent;
 
 @Injectable()
 export class BillingEventConsumer implements OnModuleInit {
@@ -39,7 +53,7 @@ export class BillingEventConsumer implements OnModuleInit {
         await this.handlePlanChanged(event);
         return;
       case 'subscription.expired':
-        await this.handleExpired(event as SubscriptionExpiredEvent);
+        await this.handleExpired(event);
         return;
       default:
         this.logger.debug(
@@ -48,7 +62,7 @@ export class BillingEventConsumer implements OnModuleInit {
     }
   }
 
-  private async handleRenewed(event: SubscriptionApprovedEvent): Promise<void> {
+  private async handleRenewed(event: SubscriptionRenewedEvent): Promise<void> {
     if (
       await this.processedBillingEventRepository.hasProcessed(event.eventId)
     ) {
@@ -83,7 +97,7 @@ export class BillingEventConsumer implements OnModuleInit {
   }
 
   private async handlePlanChanged(
-    event: SubscriptionApprovedEvent,
+    event: SubscriptionPlanChangedEvent,
   ): Promise<void> {
     if (
       await this.processedBillingEventRepository.hasProcessed(event.eventId)
