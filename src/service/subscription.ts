@@ -17,7 +17,10 @@ import {
 } from '../entities/subscription';
 import { PaymentTransaction } from '../entities/payment';
 import { Transaction } from '../entities/transaction';
-import { SubscriptionApprovedEvent } from '../entities/subscriptionEvent';
+import {
+  SubscriptionApprovedEvent,
+  SubscriptionExpiredEvent,
+} from '../entities/subscriptionEvent';
 import { RejectionReason } from '../enum';
 import { SubscriptionRepository } from '../repository/subscription';
 import { RabbitMQService } from '../utils/rabbitmqUtils';
@@ -136,7 +139,10 @@ export class SubscriptionService {
     return updated;
   }
 
-  async getCurrentSubscription(user: CurrentUser): Promise<Subscription> {
+  async getCurrentSubscription(
+    user: CurrentUser,
+    publishableKey?: string,
+  ): Promise<Subscription & { qrImage?: string; deepLink?: string }> {
     const subscription =
       await this.subscriptionRepository.findLatestSubscriptionForUser(user.id);
 
@@ -144,7 +150,13 @@ export class SubscriptionService {
       throw new NotFoundException('Current subscription not found');
     }
 
-    return subscription;
+    const plan = await this.getPlan(subscription.planId, user, publishableKey);
+
+    return {
+      ...subscription,
+      qrImage: plan.qrImage,
+      deepLink: plan.deepLink,
+    };
   }
 
   async listAdminSubscriptions(
@@ -306,6 +318,8 @@ export class SubscriptionService {
       this.subscriptionCacheKey(rejectedSubscription.id),
     );
 
+    this.publishRejected(rejectedSubscription, detail.plan, payment);
+
     return {
       subscription: rejectedSubscription,
       plan: detail.plan,
@@ -388,6 +402,7 @@ export class SubscriptionService {
       userId: subscription.userId,
       planId: subscription.planId,
       tier: subscription.tier,
+      state: subscription.state,
       amount: transaction.amount,
       currency: transaction.currency,
       transactionId: transaction.id,
@@ -400,6 +415,33 @@ export class SubscriptionService {
     };
 
     this.rabbitMQService.publish(event.eventType, event);
+  }
+
+  private publishRejected(
+    subscription: Subscription,
+    plan: Plan,
+    payment: PaymentTransaction | undefined,
+  ): void {
+    if (!payment) {
+      this.logger.warn(
+        `Skipping subscription.rejected publish for subscriptionId=${subscription.id}: no payment record`,
+      );
+      return;
+    }
+
+    const event: SubscriptionExpiredEvent = {
+      eventType: 'subscription.expired',
+      eventId: randomUUID(),
+      subscriptionId: subscription.id,
+      userId: subscription.userId,
+      state: subscription.state,
+      expiredAt: subscription.approvedAt ?? new Date().toISOString(),
+    };
+
+    this.rabbitMQService.publish(event.eventType, event);
+    this.logger.log(
+      `subscription.expired published subscriptionId=${subscription.id} userId=${subscription.userId}`,
+    );
   }
 
   private assertObjectId(value: string, field: string): void {
