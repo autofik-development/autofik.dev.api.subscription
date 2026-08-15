@@ -19,7 +19,7 @@ import { PaymentTransaction } from '../entities/payment';
 import { Transaction } from '../entities/transaction';
 import {
   SubscriptionApprovedEvent,
-  SubscriptionRejectedEvent,
+  SubscriptionExpiredEvent,
 } from '../entities/subscriptionEvent';
 import { RejectionReason } from '../enum';
 import { SubscriptionRepository } from '../repository/subscription';
@@ -429,24 +429,18 @@ export class SubscriptionService {
       return;
     }
 
-    const event: SubscriptionRejectedEvent = {
-      eventType: 'subscription.rejected',
+    const event: SubscriptionExpiredEvent = {
+      eventType: 'subscription.expired',
       eventId: randomUUID(),
       subscriptionId: subscription.id,
       userId: subscription.userId,
-      planId: subscription.planId,
-      tier: subscription.tier,
       state: subscription.state,
-      amount: payment.amount,
-      currency: payment.currency,
-      rejectionReason: subscription.rejectionReason ?? 'UNKNOWN',
-      rejectedBy: subscription.approvedBy ?? '',
-      rejectedAt: subscription.approvedAt ?? new Date().toISOString(),
+      expiredAt: subscription.approvedAt ?? new Date().toISOString(),
     };
 
     this.rabbitMQService.publish(event.eventType, event);
     this.logger.log(
-      `subscription.rejected published subscriptionId=${subscription.id} userId=${subscription.userId} reason=${event.rejectionReason}`,
+      `subscription.expired published subscriptionId=${subscription.id} userId=${subscription.userId}`,
     );
   }
 
