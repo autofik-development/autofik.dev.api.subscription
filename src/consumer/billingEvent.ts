@@ -12,6 +12,7 @@ import { RabbitMQService } from '../utils/rabbitmqUtils';
 const QUEUE = 'subscription.billing-events';
 const ROUTING_PATTERN = 'billing.*';
 
+
 type SubscriptionRenewedEvent = Omit<SubscriptionApprovedEvent, 'eventType'> & {
   eventType: Extract<SubscriptionEventType, 'subscription.renewed'>;
 };
