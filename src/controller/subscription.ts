@@ -26,16 +26,12 @@ import type {
 } from '../entities/subscription';
 import type { SubscriptionStatus, UserRole } from '../enum';
 import { SubscriptionService } from '../service/subscription';
+import { AuthUser } from '../decorators/authUser';
 
 const DEFAULT_TEMP_USER_ID = '00000000-0000-4000-8000-000000000001';
 const DEFAULT_TEMP_ADMIN_ID = '00000000-0000-4000-8000-000000000999';
 const DEFAULT_TEMP_ROLE: UserRole = 'MECHANIC';
 
-const USER_ID_HEADER = {
-  name: 'x-user-id',
-  required: false,
-  description: `Caller's user id (defaults to a temp id if omitted)`,
-};
 const USER_ROLE_HEADER = {
   name: 'x-user-role',
   required: false,
@@ -46,6 +42,12 @@ const PUBLISHABLE_KEY_HEADER = {
   required: false,
   description:
     'Medusa store publishable key (falls back to MEDUSA_PUBLISHABLE_API_KEY env var)',
+};
+const AUTHORIZATION_HEADER = {
+  name: 'authorization',
+  required: true,
+  description:
+    "Bearer access token. The caller's userId/role are resolved from the user service and cannot be supplied directly.",
 };
 
 @ApiTags('plans')
@@ -102,6 +104,7 @@ export class SubscriptionController {
 
   @Post()
   @ApiOperation({ summary: 'Create a draft subscription for a plan' })
+  @ApiHeader(AUTHORIZATION_HEADER)
   @ApiHeader(PUBLISHABLE_KEY_HEADER)
   @ApiBody({
     schema: {
@@ -109,17 +112,16 @@ export class SubscriptionController {
       required: ['planId'],
       properties: {
         planId: { type: 'string' },
-        userId: { type: 'string' },
-        role: { type: 'string', enum: ['GARAGE', 'MECHANIC', 'CUSTOM'] },
       },
     },
   })
   async create(
+    @AuthUser() user: CurrentUser,
     @Body() body: CreateSubscriptionInput,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
     const subscription = await this.subscriptionService.createSubscription(
-      toCurrentUser(body.userId, body.role),
+      user,
       body,
       publishableKey,
     );
@@ -134,6 +136,7 @@ export class SubscriptionController {
   @Patch(':subscriptionId/plan')
   @ApiOperation({ summary: 'Change the plan on a draft subscription' })
   @ApiParam({ name: 'subscriptionId' })
+  @ApiHeader(AUTHORIZATION_HEADER)
   @ApiHeader(PUBLISHABLE_KEY_HEADER)
   @ApiBody({
     schema: {
@@ -141,18 +144,17 @@ export class SubscriptionController {
       required: ['planId'],
       properties: {
         planId: { type: 'string' },
-        userId: { type: 'string' },
-        role: { type: 'string', enum: ['GARAGE', 'MECHANIC', 'CUSTOM'] },
       },
     },
   })
   async changePlan(
+    @AuthUser() user: CurrentUser,
     @Param('subscriptionId') subscriptionId: string,
     @Body() body: ChangeSubscriptionPlanInput,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
     const subscription = await this.subscriptionService.changeSubscriptionPlan(
-      toCurrentUser(body.userId, body.role),
+      user,
       subscriptionId,
       body,
       publishableKey,
@@ -167,15 +169,10 @@ export class SubscriptionController {
 
   @Get('me')
   @ApiOperation({ summary: `Get the caller's current subscription` })
-  @ApiHeader(USER_ID_HEADER)
-  @ApiHeader(USER_ROLE_HEADER)
-  async findCurrent(
-    @Headers('x-user-id') userId?: string,
-    @Headers('x-user-role') userRole?: string,
-  ) {
-    const subscription = await this.subscriptionService.getCurrentSubscription(
-      toCurrentUser(userId, userRole),
-    );
+  @ApiHeader(AUTHORIZATION_HEADER)
+  async findCurrent(@AuthUser() user: CurrentUser) {
+    const subscription =
+      await this.subscriptionService.getCurrentSubscription(user);
 
     return successResponse(
       subscription,
