@@ -33,26 +33,6 @@ export interface SubscriptionApprovedEvent {
 }
 
 /**
- * Fired when an admin explicitly rejects a pending subscription. Downstream
- * consumers (e.g. notification service) should notify the user with the
- * rejection reason so they can re-submit or contact support.
- */
-export interface SubscriptionRejectedEvent {
-  eventType: Extract<SubscriptionEventType, 'subscription.rejected'>;
-  eventId: string;
-  subscriptionId: string;
-  userId: string;
-  planId: string;
-  tier: string;
-  state: SubscriptionState;
-  amount: number;
-  currency: string;
-  rejectionReason: string;
-  rejectedBy: string;
-  rejectedAt: string;
-}
-
-/**
  * Fired immediately after a user submits a payment receipt and the
  * subscription moves into PAYMENT_PENDING_APPROVAL. Downstream consumers
  * (e.g. notification service) should notify the user their payment is
