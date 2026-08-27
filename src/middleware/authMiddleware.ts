@@ -9,6 +9,7 @@ import { CurrentUser } from '../entities/subscription';
 import { MicroserviceTokenSdk } from '../sdk/microserviceTokenSdk';
 
 declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace -- required to augment Express's global Request type
   namespace Express {
     interface Request {
       currentUser?: CurrentUser;

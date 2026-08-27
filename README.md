@@ -84,3 +84,20 @@ npm run start:dev
 
 - Subscription data is stored in MongoDB.
 - The repository uses TypeORM, so schema synchronization is enabled for local development.
+
+## create user db
+
+db.createUser({
+  user: "subscriptionUser",
+  pwd: "LfVuGWGy1h0qn6f2dz38",
+  roles: [
+    { role: "readWrite", db: "subscription" }
+  ]
+})
+
+## add user-context
+
+curl -X POST http://localhost:4040/subscriptions \
+  -H "Content-Type: application/json" \
+  -H 'user-context: {"user":{"uuid":"11111111-1111-4111-8111-111111111111","role":"MECHANIC","otpVerify":true,"profileVerify":true,"tokenStatus":"active","isLogout":false}}' \
+  -d '{"planId":"xxxxxxxxxx"}'

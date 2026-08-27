@@ -83,11 +83,11 @@ export class MedusaPlanService {
   }
 
   private async getMedusaPlans(publishableKey: string): Promise<MedusaPlan[]> {
-    const response = await this.fetchJson<{ plans?: MedusaPlan[] }>(
-      '/store/plans',
-      publishableKey,
-    );
-    return response.plans ?? [];
+    const response = await this.fetchJson<{
+      plans?: MedusaPlan[];
+      data?: { plans?: MedusaPlan[] };
+    }>('/store/plans', publishableKey);
+    return response.data?.plans ?? response.plans ?? [];
   }
 
   private async fetchJson<T>(path: string, publishableKey: string): Promise<T> {

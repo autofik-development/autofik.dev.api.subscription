@@ -1,0 +1,16 @@
+services:
+  api-subscription:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "4040:4040"
+    env_file:
+      - ./.env
+    networks:
+      - autofik_network 
+
+networks:
+  autofik_network :
+    external: true
+      
