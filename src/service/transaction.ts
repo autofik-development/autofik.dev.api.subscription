@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ObjectId } from 'mongodb';
-import { Transaction } from '../entities/transaction';
+import { TransactionDto } from '../dto';
 import { TransactionRepository } from '../repository/transaction';
 
 export interface CreateTransactionInput {
@@ -13,7 +13,7 @@ export interface CreateTransactionInput {
   planId: string;
   amount: number;
   currency: string;
-  status: Transaction['status'];
+  status: TransactionDto['status'];
 }
 
 export interface CreateSubscriptionTransactionInput {
@@ -28,20 +28,22 @@ export interface CreateSubscriptionTransactionInput {
 export class TransactionService {
   constructor(private readonly transactionRepository: TransactionRepository) {}
 
-  async createTransaction(input: CreateTransactionInput): Promise<Transaction> {
+  async createTransaction(
+    input: CreateTransactionInput,
+  ): Promise<TransactionDto> {
     return this.transactionRepository.createTransaction(input);
   }
 
   async createSubscriptionTransaction(
     input: CreateSubscriptionTransactionInput,
-  ): Promise<Transaction> {
+  ): Promise<TransactionDto> {
     return this.createTransaction({
       ...input,
       status: 'DRAFT',
     });
   }
 
-  async getTransaction(transactionId: string): Promise<Transaction> {
+  async getTransaction(transactionId: string): Promise<TransactionDto> {
     this.assertObjectId(transactionId, 'transactionId');
 
     const transaction =
@@ -58,15 +60,15 @@ export class TransactionService {
 
   async findTransactionById(
     transactionId: string,
-  ): Promise<Transaction | undefined> {
+  ): Promise<TransactionDto | undefined> {
     return this.transactionRepository.findTransactionById(transactionId);
   }
 
   async updateTransactionStatus(
     transactionId: string,
-    status: Transaction['status'],
+    status: TransactionDto['status'],
     updatedAt?: Date,
-  ): Promise<Transaction | undefined> {
+  ): Promise<TransactionDto | undefined> {
     return this.transactionRepository.updateTransactionStatus(
       transactionId,
       status,

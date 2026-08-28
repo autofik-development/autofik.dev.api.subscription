@@ -1,6 +1,6 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 import type { Request } from 'express';
-import { CurrentUser } from '../../entities';
+import { CurrentUserDto } from '../../dto';
 
 /**
  * Reads the identity AuthMiddleware already resolved onto the request.
@@ -8,7 +8,7 @@ import { CurrentUser } from '../../entities';
  * elsewhere this returns undefined.
  */
 export const AuthUser = createParamDecorator(
-  (_: unknown, ctx: ExecutionContext): CurrentUser | undefined => {
+  (_: unknown, ctx: ExecutionContext): CurrentUserDto | undefined => {
     const request = ctx.switchToHttp().getRequest<Request>();
     return request.currentUser;
   },

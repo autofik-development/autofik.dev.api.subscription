@@ -34,16 +34,3 @@ export class TransactionEntity {
   @CreateDateColumn()
   createdAt!: Date;
 }
-
-export interface Transaction {
-  id: string;
-  subscriptionId: string;
-  userId: string;
-  planId: string;
-  amount: number;
-  currency: string;
-  status: PaymentStatus;
-  transactionHash?: string;
-  paidAt?: string;
-  createdAt: string;
-}

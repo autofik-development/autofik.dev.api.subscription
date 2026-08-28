@@ -8,19 +8,17 @@ import {
 import { randomUUID } from 'crypto';
 import { ObjectId } from 'mongodb';
 import {
-  ChangeSubscriptionPlanInput,
-  CreateSubscriptionInput,
-  CurrentUser,
-  Plan,
-  RejectSubscriptionInput,
-  Subscription,
-} from '../entities/subscription';
-import { PaymentTransaction } from '../entities/payment';
-import { Transaction } from '../entities/transaction';
-import {
-  SubscriptionApprovedEvent,
-  SubscriptionExpiredEvent,
-} from '../entities/subscriptionEvent';
+  ChangeSubscriptionPlanDto,
+  CreateSubscriptionDto,
+  CurrentUserDto,
+  PlanDto,
+  RejectSubscriptionDto,
+  SubscriptionDto,
+  PaymentTransactionDto,
+  TransactionDto,
+  SubscriptionApprovedEventDto,
+  SubscriptionExpiredEventDto,
+} from '../dto';
 import { RejectionReason } from '../enum';
 import { SubscriptionRepository } from '../repository/subscription';
 import { RabbitMQService } from '../utils/rabbitmqUtils';
@@ -38,9 +36,9 @@ const REJECTION_REASONS: RejectionReason[] = [
 ];
 
 export interface AdminSubscriptionDetail {
-  subscription: Subscription;
-  plan: Plan;
-  payment?: PaymentTransaction;
+  subscription: SubscriptionDto;
+  plan: PlanDto;
+  payment?: PaymentTransactionDto;
 }
 
 @Injectable()
@@ -57,9 +55,9 @@ export class SubscriptionService {
   ) {}
 
   async getPlans(
-    user: CurrentUser | undefined,
+    user: CurrentUserDto | undefined,
     publishableKey?: string,
-  ): Promise<Plan[]> {
+  ): Promise<PlanDto[]> {
     return this.medusaPlanService.getPlans(
       user,
       this.requirePublishableKey(publishableKey),
@@ -68,9 +66,9 @@ export class SubscriptionService {
 
   async getPlan(
     planId: string,
-    user?: CurrentUser,
+    user?: CurrentUserDto,
     publishableKey?: string,
-  ): Promise<Plan> {
+  ): Promise<PlanDto> {
     return this.medusaPlanService.getPlan(
       planId,
       this.requirePublishableKey(publishableKey),
@@ -79,10 +77,10 @@ export class SubscriptionService {
   }
 
   async createSubscription(
-    user: CurrentUser,
-    input: CreateSubscriptionInput,
+    user: CurrentUserDto,
+    input: CreateSubscriptionDto,
     publishableKey?: string,
-  ): Promise<Subscription> {
+  ): Promise<SubscriptionDto> {
     const plan = await this.getPlan(input.planId, user, publishableKey);
 
     const subscription = await this.subscriptionRepository.createSubscription({
@@ -111,11 +109,11 @@ export class SubscriptionService {
   }
 
   async changeSubscriptionPlan(
-    user: CurrentUser,
+    user: CurrentUserDto,
     subscriptionId: string,
-    input: ChangeSubscriptionPlanInput,
+    input: ChangeSubscriptionPlanDto,
     publishableKey?: string,
-  ): Promise<Subscription> {
+  ): Promise<SubscriptionDto> {
     this.assertObjectId(subscriptionId, 'subscriptionId');
 
     const subscription = await this.getOwnedSubscription(user, subscriptionId);
@@ -143,9 +141,9 @@ export class SubscriptionService {
   }
 
   async getCurrentSubscription(
-    user: CurrentUser,
+    user: CurrentUserDto,
     publishableKey?: string,
-  ): Promise<Subscription & { qrImage?: string; deepLink?: string }> {
+  ): Promise<SubscriptionDto & { qrImage?: string; deepLink?: string }> {
     const subscription =
       await this.subscriptionRepository.findLatestSubscriptionForUser(user.id);
 
@@ -163,8 +161,8 @@ export class SubscriptionService {
   }
 
   async listAdminSubscriptions(
-    status?: Subscription['status'],
-  ): Promise<Subscription[]> {
+    status?: SubscriptionDto['status'],
+  ): Promise<SubscriptionDto[]> {
     return this.subscriptionRepository.findSubscriptionsByStatus(status);
   }
 
@@ -209,7 +207,7 @@ export class SubscriptionService {
     }
 
     const now = new Date();
-    let updatedTransaction: Transaction | undefined;
+    let updatedTransaction: TransactionDto | undefined;
     if (detail.subscription.transactionId) {
       updatedTransaction =
         await this.transactionService.updateTransactionStatus(
@@ -260,7 +258,7 @@ export class SubscriptionService {
   async rejectSubscription(
     adminId: string,
     subscriptionId: string,
-    input: RejectSubscriptionInput,
+    input: RejectSubscriptionDto,
     publishableKey?: string,
   ): Promise<AdminSubscriptionDetail> {
     this.assertObjectId(subscriptionId, 'subscriptionId');
@@ -331,9 +329,9 @@ export class SubscriptionService {
   }
 
   private async getOwnedSubscription(
-    user: CurrentUser,
+    user: CurrentUserDto,
     subscriptionId: string,
-  ): Promise<Subscription> {
+  ): Promise<SubscriptionDto> {
     const subscription = await this.getSubscription(subscriptionId);
     if (subscription.userId !== user.id) {
       throw new ForbiddenException('Subscription belongs to another user');
@@ -342,8 +340,10 @@ export class SubscriptionService {
     return subscription;
   }
 
-  private async getSubscription(subscriptionId: string): Promise<Subscription> {
-    const cached = await this.redisService.get<Subscription>(
+  private async getSubscription(
+    subscriptionId: string,
+  ): Promise<SubscriptionDto> {
+    const cached = await this.redisService.get<SubscriptionDto>(
       this.subscriptionCacheKey(subscriptionId),
     );
     if (cached) {
@@ -380,9 +380,9 @@ export class SubscriptionService {
   }
 
   private publishApproved(
-    subscription: Subscription,
-    plan: Plan,
-    transaction: Transaction | undefined,
+    subscription: SubscriptionDto,
+    plan: PlanDto,
+    transaction: TransactionDto | undefined,
   ): void {
     if (!transaction) {
       this.logger.warn(
@@ -398,7 +398,7 @@ export class SubscriptionService {
       return;
     }
 
-    const event: SubscriptionApprovedEvent = {
+    const event: SubscriptionApprovedEventDto = {
       eventType: 'subscription.approved',
       eventId: randomUUID(),
       subscriptionId: subscription.id,
@@ -421,9 +421,9 @@ export class SubscriptionService {
   }
 
   private publishRejected(
-    subscription: Subscription,
-    plan: Plan,
-    payment: PaymentTransaction | undefined,
+    subscription: SubscriptionDto,
+    plan: PlanDto,
+    payment: PaymentTransactionDto | undefined,
   ): void {
     if (!payment) {
       this.logger.warn(
@@ -432,7 +432,7 @@ export class SubscriptionService {
       return;
     }
 
-    const event: SubscriptionExpiredEvent = {
+    const event: SubscriptionExpiredEventDto = {
       eventType: 'subscription.expired',
       eventId: randomUUID(),
       subscriptionId: subscription.id,

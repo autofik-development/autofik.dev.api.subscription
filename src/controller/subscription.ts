@@ -17,13 +17,13 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { successResponse } from '../utils/responseUtils';
-import type {
-  ApproveSubscriptionInput,
-  ChangeSubscriptionPlanInput,
-  CreateSubscriptionInput,
-  CurrentUser,
-  RejectSubscriptionInput,
-} from '../entities/subscription';
+import {
+  ApproveSubscriptionDto,
+  ChangeSubscriptionPlanDto,
+  CreateSubscriptionDto,
+  CurrentUserDto,
+  RejectSubscriptionDto,
+} from '../dto';
 import type { SubscriptionStatus, UserRole } from '../enum';
 import { SubscriptionService } from '../service/subscription';
 import { AuthUser } from '../graphql/context/authUserContext';
@@ -107,18 +107,10 @@ export class SubscriptionController {
   @ApiOperation({ summary: 'Create a draft subscription for a plan' })
   @ApiHeader(AUTHORIZATION_HEADER)
   @ApiHeader(PUBLISHABLE_KEY_HEADER)
-  @ApiBody({
-    schema: {
-      type: 'object',
-      required: ['planId'],
-      properties: {
-        planId: { type: 'string' },
-      },
-    },
-  })
+  @ApiBody({ type: CreateSubscriptionDto })
   async create(
-    @AuthUser() user: CurrentUser,
-    @Body() body: CreateSubscriptionInput,
+    @AuthUser() user: CurrentUserDto,
+    @Body() body: CreateSubscriptionDto,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
     const subscription = await this.subscriptionService.createSubscription(
@@ -139,19 +131,11 @@ export class SubscriptionController {
   @ApiParam({ name: 'subscriptionId' })
   @ApiHeader(AUTHORIZATION_HEADER)
   @ApiHeader(PUBLISHABLE_KEY_HEADER)
-  @ApiBody({
-    schema: {
-      type: 'object',
-      required: ['planId'],
-      properties: {
-        planId: { type: 'string' },
-      },
-    },
-  })
+  @ApiBody({ type: ChangeSubscriptionPlanDto })
   async changePlan(
-    @AuthUser() user: CurrentUser,
+    @AuthUser() user: CurrentUserDto,
     @Param('subscriptionId') subscriptionId: string,
-    @Body() body: ChangeSubscriptionPlanInput,
+    @Body() body: ChangeSubscriptionPlanDto,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
     const subscription = await this.subscriptionService.changeSubscriptionPlan(
@@ -173,7 +157,7 @@ export class SubscriptionController {
   @ApiHeader(AUTHORIZATION_HEADER)
   @ApiHeader(PUBLISHABLE_KEY_HEADER)
   async findCurrent(
-    @AuthUser() user: CurrentUser,
+    @AuthUser() user: CurrentUserDto,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
     const subscription = await this.subscriptionService.getCurrentSubscription(
@@ -238,15 +222,10 @@ export class AdminSubscriptionController {
   @ApiOperation({ summary: 'Approve a pending subscription' })
   @ApiParam({ name: 'subscriptionId' })
   @ApiHeader(PUBLISHABLE_KEY_HEADER)
-  @ApiBody({
-    schema: {
-      type: 'object',
-      properties: { adminId: { type: 'string' } },
-    },
-  })
+  @ApiBody({ type: ApproveSubscriptionDto })
   async approve(
     @Param('subscriptionId') subscriptionId: string,
-    @Body() body: ApproveSubscriptionInput,
+    @Body() body: ApproveSubscriptionDto,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
     const subscription = await this.subscriptionService.approveSubscription(
@@ -266,27 +245,10 @@ export class AdminSubscriptionController {
   @ApiOperation({ summary: 'Reject a pending subscription' })
   @ApiParam({ name: 'subscriptionId' })
   @ApiHeader(PUBLISHABLE_KEY_HEADER)
-  @ApiBody({
-    schema: {
-      type: 'object',
-      required: ['reason'],
-      properties: {
-        reason: {
-          type: 'string',
-          enum: [
-            'INVALID_RECEIPT',
-            'AMOUNT_MISMATCH',
-            'DUPLICATE_RECEIPT',
-            'SUSPECTED_FRAUD',
-          ],
-        },
-        adminId: { type: 'string' },
-      },
-    },
-  })
+  @ApiBody({ type: RejectSubscriptionDto })
   async reject(
     @Param('subscriptionId') subscriptionId: string,
-    @Body() body: RejectSubscriptionInput,
+    @Body() body: RejectSubscriptionDto,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
     const subscription = await this.subscriptionService.rejectSubscription(
@@ -304,7 +266,7 @@ export class AdminSubscriptionController {
   }
 }
 
-function toCurrentUser(userId?: string, userRole?: string): CurrentUser {
+function toCurrentUser(userId?: string, userRole?: string): CurrentUserDto {
   return {
     id: userId ?? DEFAULT_TEMP_USER_ID,
     role: toUserRole(userRole),

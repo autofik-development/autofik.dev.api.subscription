@@ -7,46 +7,12 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import type {
-  BillingCycle,
   PlanTier,
   RejectionReason,
   SubscriptionState,
   SubscriptionStatus,
   UserRole,
 } from '../enum';
-
-export interface CurrentUser {
-  id: string;
-  role: UserRole;
-}
-
-export interface PlanFeature {
-  id?: string;
-  planId?: string;
-  feature: string;
-  displayOrder: number;
-  createdAt?: string;
-  updatedAt?: string;
-}
-
-export interface Plan {
-  id: string;
-  key?: string;
-  slug?: string;
-  name: string;
-  tier: PlanTier;
-  userRole?: UserRole;
-  description?: string;
-  price: number;
-  currency?: string;
-  tokenCredit?: number;
-  billingCycle: BillingCycle;
-  qrImage?: string;
-  deepLink?: string;
-  features: PlanFeature[];
-  createdAt?: string;
-  updatedAt?: string;
-}
 
 @Entity('subscriptions')
 export class SubscriptionEntity {
@@ -100,42 +66,4 @@ export class SubscriptionEntity {
 
   @UpdateDateColumn()
   updatedAt!: Date;
-}
-
-export interface Subscription {
-  id: string;
-  userId: string;
-  planId: string;
-  approvedBy?: string;
-  approvedAt?: string;
-  userRole: UserRole;
-  tier: PlanTier;
-  status: SubscriptionStatus;
-  /** Microservice lifecycle state — tracks the end-to-end flow independently of status. */
-  state: SubscriptionState;
-  tokenBalance?: number;
-  rejectionReason?: RejectionReason;
-  startAt?: string;
-  expAt?: string;
-  transactionHash?: string;
-  transactionId?: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface CreateSubscriptionInput {
-  planId: string;
-}
-
-export interface ChangeSubscriptionPlanInput {
-  planId: string;
-}
-
-export interface RejectSubscriptionInput {
-  reason: RejectionReason;
-  adminId?: string;
-}
-
-export interface ApproveSubscriptionInput {
-  adminId?: string;
 }

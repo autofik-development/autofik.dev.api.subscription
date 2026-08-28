@@ -5,7 +5,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { CurrentUser, Plan, PlanFeature } from '../entities/subscription';
+import { CurrentUserDto, PlanDto, PlanFeatureDto } from '../dto';
 import { BillingCycle, PlanTier, UserRole } from '../enum';
 import { withSpan } from '../graphql/plugin/spanTracing';
 
@@ -37,9 +37,9 @@ export class MedusaPlanService {
   ).replace(/\/+$/, '');
 
   async getPlans(
-    user: CurrentUser | undefined,
+    user: CurrentUserDto | undefined,
     publishableKey: string,
-  ): Promise<Plan[]> {
+  ): Promise<PlanDto[]> {
     const plans = (await this.getMedusaPlans(publishableKey)).map((plan) =>
       this.toPlan(plan),
     );
@@ -56,8 +56,8 @@ export class MedusaPlanService {
   async getPlan(
     planId: string,
     publishableKey: string,
-    user?: CurrentUser,
-  ): Promise<Plan> {
+    user?: CurrentUserDto,
+  ): Promise<PlanDto> {
     const normalizedPlanId = planId?.trim();
 
     if (!normalizedPlanId) {
@@ -172,7 +172,7 @@ export class MedusaPlanService {
     return typeof error === 'string' ? error : undefined;
   }
 
-  private toPlan(plan: MedusaPlan): Plan {
+  private toPlan(plan: MedusaPlan): PlanDto {
     const metadata = plan.metadata ?? {};
     const features = this.toFeatures(plan);
 
@@ -203,11 +203,11 @@ export class MedusaPlanService {
     };
   }
 
-  private toFeatures(plan: MedusaPlan): PlanFeature[] {
+  private toFeatures(plan: MedusaPlan): PlanFeatureDto[] {
     const rawItems = Array.isArray(
       (plan.features as { items?: unknown[] })?.items,
     )
-      ? ((plan.features as { items: unknown[] }).items as unknown[])
+      ? (plan.features as { items: unknown[] }).items
       : [];
 
     return rawItems.map((item, index) => ({
@@ -242,7 +242,7 @@ export class MedusaPlanService {
       .trim()
       .toUpperCase();
 
-  if (normalized === 'GARAGE' || normalized === 'MECHANIC') {
+    if (normalized === 'GARAGE' || normalized === 'MECHANIC') {
       return normalized;
     }
 
@@ -253,7 +253,6 @@ export class MedusaPlanService {
     return undefined;
   }
 
-
   private toBillingCycle(
     metadataCycle: unknown,
     interval?: unknown,
@@ -263,7 +262,7 @@ export class MedusaPlanService {
       .toUpperCase();
 
     if (normalized === 'MONTHLY' || normalized === 'YEARLY') {
-      return normalized as BillingCycle;
+      return normalized;
     }
 
     const intervalStr = String(interval ?? '')

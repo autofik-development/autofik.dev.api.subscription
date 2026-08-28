@@ -4,7 +4,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import { CurrentUser } from '../../entities';
+import { CurrentUserDto } from '../../dto';
 import { UserRole } from '../../enum';
 import { buildAppHeaderContext } from './appHeaderContext';
 
@@ -21,7 +21,7 @@ const INVALID_TOKEN_STATUSES = ['unauth', 'expired', 'failed'];
  */
 @Injectable()
 export class MicroserviceTokenSdk {
-  resolveCurrentUser(req: Request): CurrentUser {
+  resolveCurrentUser(req: Request): CurrentUserDto {
     const { userContext } = buildAppHeaderContext(req);
     const user = userContext?.user;
 
