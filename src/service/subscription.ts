@@ -56,7 +56,10 @@ export class SubscriptionService {
     private readonly rabbitMQService: RabbitMQService,
   ) {}
 
-  async getPlans(user: CurrentUser, publishableKey?: string): Promise<Plan[]> {
+  async getPlans(
+    user: CurrentUser | undefined,
+    publishableKey?: string,
+  ): Promise<Plan[]> {
     return this.medusaPlanService.getPlans(
       user,
       this.requirePublishableKey(publishableKey),

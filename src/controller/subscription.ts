@@ -63,10 +63,11 @@ export class PlanController {
     @Headers('x-user-role') userRole?: string,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
-    const plans = await this.subscriptionService.getPlans(
-      toCurrentUser(undefined, userRole),
-      publishableKey,
-    );
+    // When no x-user-role header is provided the caller is not fulfilling a
+    // user role (e.g. an admin or internal service), so all plans are returned
+    // unfiltered.  When a role is supplied, only plans for that role are shown.
+    const user = userRole ? toCurrentUser(undefined, userRole) : undefined;
+    const plans = await this.subscriptionService.getPlans(user, publishableKey);
 
     return successResponse(
       plans,
