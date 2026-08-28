@@ -52,6 +52,23 @@ REDIS_PASSWORD=
 REDIS_DB=0
 ```
 
+## Distributed Tracing (Jaeger / OpenTelemetry)
+
+Requests are traced end-to-end (HTTP → Nest controllers → Mongo/Redis/RabbitMQ calls) with [OpenTelemetry](https://opentelemetry.io/), exported over OTLP to Jaeger.
+
+```bash
+# Start a local Jaeger instance (UI + OTLP receiver) on autofik_network
+docker compose up jaeger
+
+# Then browse traces at:
+# http://localhost:16686
+```
+
+- `JAEGER_ENABLED=false` turns tracing off entirely (it's always off when `NODE_ENV=test`).
+- `JAEGER_EXPORTER_OTLP_ENDPOINT` points at Jaeger's OTLP/HTTP receiver — `http://jaeger:4318/v1/traces` when this service runs in `docker compose` on `autofik_network`, or `http://localhost:4318/v1/traces` when run on the host with `npm run start:dev`.
+- `JAEGER_SAMPLE_RATIO` (0–1) controls what fraction of requests get traced; lower it in high-traffic environments.
+- The `/health` and `/api-docs` endpoints are excluded from tracing to avoid noise from health checks and Swagger UI assets.
+
 ## API Routes
 
 Base path: `/subscriptions`

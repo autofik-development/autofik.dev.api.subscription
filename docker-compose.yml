@@ -8,9 +8,22 @@ services:
     env_file:
       - ./.env
     networks:
-      - autofik_network 
+      - autofik_network
+
+  # Jaeger all-in-one — local tracing backend, reachable by other services on
+  # autofik_network at http://jaeger:4318/v1/traces (see JAEGER_EXPORTER_OTLP_ENDPOINT
+  # in .env). UI at http://localhost:16686.
+  jaeger:
+    image: jaegertracing/all-in-one:1.60
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686" # Jaeger UI
+      - "4318:4318"   # OTLP/HTTP receiver
+      - "4317:4317"   # OTLP/gRPC receiver
+    networks:
+      - autofik_network
 
 networks:
   autofik_network :
     external: true
-      
