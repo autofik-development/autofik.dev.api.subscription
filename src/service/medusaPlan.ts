@@ -35,10 +35,21 @@ export class MedusaPlanService {
     process.env.MEDUSA_BASE_URL || 'http://localhost:9000'
   ).replace(/\/+$/, '');
 
-  async getPlans(user: CurrentUser, publishableKey: string): Promise<Plan[]> {
-    return (await this.getMedusaPlans(publishableKey))
-      .map((plan) => this.toPlan(plan))
-      .filter((plan) => plan.userRole === user.role);
+  async getPlans(
+    user: CurrentUser | undefined,
+    publishableKey: string,
+  ): Promise<Plan[]> {
+    const plans = (await this.getMedusaPlans(publishableKey)).map((plan) =>
+      this.toPlan(plan),
+    );
+
+    // When no user role is provided (e.g. an admin or internal caller), return
+    // all plans unfiltered so the full catalogue is visible.
+    if (!user) {
+      return plans;
+    }
+
+    return plans.filter((plan) => plan.userRole === user.role);
   }
 
   async getPlan(
@@ -225,16 +236,17 @@ export class MedusaPlanService {
       .trim()
       .toUpperCase();
 
-    if (
-      normalized === 'GARAGE' ||
-      normalized === 'MECHANIC' ||
-      normalized === 'CUSTOM'
-    ) {
+  if (normalized === 'GARAGE' || normalized === 'MECHANIC') {
       return normalized;
+    }
+
+    if (normalized === 'CUSTOM' || normalized === 'CUSTOMER') {
+      return 'CUSTOM';
     }
 
     return undefined;
   }
+
 
   private toBillingCycle(
     metadataCycle: unknown,
