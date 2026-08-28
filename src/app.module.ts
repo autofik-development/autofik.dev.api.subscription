@@ -25,7 +25,7 @@ import { SubscriptionService } from './service/subscription';
 import { PaymentService } from './service/payment';
 import { TransactionService } from './service/transaction';
 import { BillingEventConsumer } from './consumer/billingEvent';
-import { MicroserviceTokenSdk } from './sdk/microserviceTokenSdk';
+import { MicroserviceTokenSdk } from './graphql/context/microserviceTokenSdk';
 import { AuthMiddleware } from './middleware/authMiddleware';
 
 // Payment approval subscription and timeout handling are now owned by PaymentService.

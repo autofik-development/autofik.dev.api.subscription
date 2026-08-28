@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { CurrentUser, Plan, PlanFeature } from '../entities/subscription';
 import { BillingCycle, PlanTier, UserRole } from '../enum';
+import { withSpan } from '../graphql/plugin/spanTracing';
 
 type MedusaPlan = {
   id: string;
@@ -105,11 +106,16 @@ export class MedusaPlanService {
     let response: Response;
 
     try {
-      response = await fetch(`${this.medusaBaseUrl}${path}`, {
-        headers: {
-          'x-publishable-api-key': publishableKey,
-        },
-      });
+      response = await withSpan(
+        'medusa.request',
+        () =>
+          fetch(`${this.medusaBaseUrl}${path}`, {
+            headers: {
+              'x-publishable-api-key': publishableKey,
+            },
+          }),
+        { attributes: { 'medusa.path': path, 'http.method': 'GET' } },
+      );
     } catch {
       throw new ServiceUnavailableException(
         'Medusa plan service is unavailable',

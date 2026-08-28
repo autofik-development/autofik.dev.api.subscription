@@ -1,3 +1,4 @@
+import { SpanKind } from '@opentelemetry/api';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import {
   SubscriptionApprovedEvent,
@@ -8,6 +9,7 @@ import { PlanTier } from '../enum';
 import { ProcessedBillingEventRepository } from '../repository/billingEvent';
 import { SubscriptionRepository } from '../repository/subscription';
 import { RabbitMQService } from '../utils/rabbitmqUtils';
+import { withSpan } from '../graphql/plugin/spanTracing';
 
 const QUEUE = 'subscription.billing-events';
 const ROUTING_PATTERN = 'billing.*';
@@ -45,6 +47,21 @@ export class BillingEventConsumer implements OnModuleInit {
   }
 
   private async handle(event: InboundBillingEvent): Promise<void> {
+    await withSpan(
+      `billing-event.consume ${event.eventType}`,
+      () => this.dispatch(event),
+      {
+        kind: SpanKind.CONSUMER,
+        attributes: {
+          'billing.event_id': event.eventId,
+          'billing.event_type': event.eventType,
+          'billing.subscription_id': event.subscriptionId,
+        },
+      },
+    );
+  }
+
+  private async dispatch(event: InboundBillingEvent): Promise<void> {
     switch (event.eventType) {
       case 'subscription.renewed':
         await this.handleRenewed(event);
