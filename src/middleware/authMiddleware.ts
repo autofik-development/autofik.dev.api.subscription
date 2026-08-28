@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { CurrentUser } from '../entities/subscription';
-import { MicroserviceTokenSdk } from '../sdk/microserviceTokenSdk';
+import { MicroserviceTokenSdk } from '../graphql/context/microserviceTokenSdk';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace -- required to augment Express's global Request type
@@ -27,7 +27,7 @@ declare global {
  */
 @Injectable()
 export class AuthMiddleware implements NestMiddleware {
-  constructor(private readonly tokenSdk: MicroserviceTokenSdk) { }
+  constructor(private readonly tokenSdk: MicroserviceTokenSdk) {}
 
   use(req: Request, res: Response, next: NextFunction): void {
     try {

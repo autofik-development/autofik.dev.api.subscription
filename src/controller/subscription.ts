@@ -26,7 +26,7 @@ import type {
 } from '../entities/subscription';
 import type { SubscriptionStatus, UserRole } from '../enum';
 import { SubscriptionService } from '../service/subscription';
-import { AuthUser } from '../decorators/authUser';
+import { AuthUser } from '../graphql/context/authUserContext';
 
 const DEFAULT_TEMP_USER_ID = '00000000-0000-4000-8000-000000000001';
 const DEFAULT_TEMP_ADMIN_ID = '00000000-0000-4000-8000-000000000999';

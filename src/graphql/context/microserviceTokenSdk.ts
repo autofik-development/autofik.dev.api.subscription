@@ -4,8 +4,8 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import { CurrentUser } from '../entities/subscription';
-import { UserRole } from '../enum';
+import { CurrentUser } from '../../entities';
+import { UserRole } from '../../enum';
 import { buildAppHeaderContext } from './appHeaderContext';
 
 const INVALID_TOKEN_STATUSES = ['unauth', 'expired', 'failed'];
