@@ -59,13 +59,11 @@ export class SubscriptionRepository {
   async findLatestSubscriptionForUser(
     userId: string,
   ): Promise<SubscriptionDto | undefined> {
-    const subscriptions = await this.subscriptionRepository.find({
+    const [latest] = await this.subscriptionRepository.find({
       where: { userId },
+      order: { createdAt: 'DESC' },
+      take: 1,
     });
-
-    const latest = subscriptions.sort(
-      (left, right) => right.createdAt.getTime() - left.createdAt.getTime(),
-    )[0];
 
     return latest ? this.toSubscription(latest) : undefined;
   }
@@ -154,15 +152,14 @@ export class SubscriptionRepository {
   async findSubscriptionsByStatus(
     status?: SubscriptionStatus,
   ): Promise<SubscriptionDto[]> {
-    const subscriptions = status
-      ? await this.subscriptionRepository.find({ where: { status } })
-      : await this.subscriptionRepository.find();
+    const subscriptions = await this.subscriptionRepository.find({
+      where: status ? { status } : {},
+      order: { createdAt: 'DESC' },
+    });
 
-    return subscriptions
-      .sort(
-        (left, right) => right.createdAt.getTime() - left.createdAt.getTime(),
-      )
-      .map((subscription) => this.toSubscription(subscription));
+    return subscriptions.map((subscription) =>
+      this.toSubscription(subscription),
+    );
   }
 
   private toSubscription(subscription: SubscriptionEntity): SubscriptionDto {

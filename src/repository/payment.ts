@@ -58,13 +58,11 @@ export class PaymentRepository {
   async findLatestPaymentForSubscription(
     subscriptionId: string,
   ): Promise<PaymentTransactionDto | undefined> {
-    const payments = await this.paymentRepository.find({
+    const [latest] = await this.paymentRepository.find({
       where: { subscriptionId: this.toObjectId(subscriptionId) },
+      order: { createdAt: 'DESC' },
+      take: 1,
     });
-
-    const latest = payments.sort(
-      (left, right) => right.createdAt.getTime() - left.createdAt.getTime(),
-    )[0];
 
     return latest ? this.toPayment(latest) : undefined;
   }
@@ -111,16 +109,13 @@ export class PaymentRepository {
     now: Date,
   ): Promise<PaymentTransactionDto[]> {
     const payments = await this.paymentRepository.find({
-      where: { status: 'PENDING' },
+      where: {
+        status: 'PENDING',
+        approvalDeadline: { $lt: now } as unknown as Date,
+      },
     });
 
-    return payments
-      .filter(
-        (payment) =>
-          payment.approvalDeadline instanceof Date &&
-          payment.approvalDeadline.getTime() < now.getTime(),
-      )
-      .map((payment) => this.toPayment(payment));
+    return payments.map((payment) => this.toPayment(payment));
   }
 
   async updateBillingState(

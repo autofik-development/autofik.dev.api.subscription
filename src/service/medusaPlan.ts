@@ -8,6 +8,11 @@ import {
 import { CurrentUserDto, PlanDto, PlanFeatureDto } from '../dto';
 import { BillingCycle, PlanTier, UserRole } from '../enum';
 import { withSpan } from '../graphql/plugin/spanTracing';
+import { RedisService } from '../utils/redisUtils';
+
+const PLAN_CACHE_TTL_SECONDS = Number(
+  process.env.MEDUSA_PLAN_CACHE_TTL_SECONDS ?? 120,
+);
 
 type MedusaPlan = {
   id: string;
@@ -35,6 +40,8 @@ export class MedusaPlanService {
   private readonly medusaBaseUrl = (
     process.env.MEDUSA_BASE_URL || 'http://localhost:9000'
   ).replace(/\/+$/, '');
+
+  constructor(private readonly redisService: RedisService) {}
 
   async getPlans(
     user: CurrentUserDto | undefined,
@@ -95,11 +102,24 @@ export class MedusaPlanService {
   }
 
   private async getMedusaPlans(publishableKey: string): Promise<MedusaPlan[]> {
+    const cacheKey = this.plansCacheKey(publishableKey);
+    const cached = await this.redisService.get<MedusaPlan[]>(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
     const response = await this.fetchJson<{
       plans?: MedusaPlan[];
       data?: { plans?: MedusaPlan[] };
     }>('/store/plans', publishableKey);
-    return response.data?.plans ?? response.plans ?? [];
+    const plans = response.data?.plans ?? response.plans ?? [];
+
+    await this.redisService.set(cacheKey, plans, PLAN_CACHE_TTL_SECONDS);
+    return plans;
+  }
+
+  private plansCacheKey(publishableKey: string): string {
+    return `medusa:plans:${publishableKey}`;
   }
 
   private async fetchJson<T>(path: string, publishableKey: string): Promise<T> {

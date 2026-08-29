@@ -1,8 +1,16 @@
 import { ObjectId } from 'mongodb';
-import { Column, CreateDateColumn, Entity, ObjectIdColumn } from 'typeorm';
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  ObjectIdColumn,
+} from 'typeorm';
 import type { BillingState, PaymentStatus } from '../enum';
 
 @Entity('payment_transactions')
+@Index(['subscriptionId', 'createdAt'])
+@Index(['status', 'approvalDeadline'])
 export class PaymentTransactionEntity {
   @ObjectIdColumn()
   id!: ObjectId;

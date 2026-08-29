@@ -9,6 +9,7 @@ import { PlanTier } from '../enum';
 import { ProcessedBillingEventRepository } from '../repository/billingEvent';
 import { SubscriptionRepository } from '../repository/subscription';
 import { RabbitMQService } from '../utils/rabbitmqUtils';
+import { RedisService } from '../utils/redisUtils';
 import { withSpan } from '../graphql/plugin/spanTracing';
 
 const QUEUE = 'subscription.billing-events';
@@ -40,6 +41,7 @@ export class BillingEventConsumer implements OnModuleInit {
     private readonly rabbitMQService: RabbitMQService,
     private readonly subscriptionRepository: SubscriptionRepository,
     private readonly processedBillingEventRepository: ProcessedBillingEventRepository,
+    private readonly redisService: RedisService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -109,11 +111,14 @@ export class BillingEventConsumer implements OnModuleInit {
       return;
     }
 
-    await this.processedBillingEventRepository.markProcessed({
-      eventId: event.eventId,
-      eventType: event.eventType,
-      subscriptionId: event.subscriptionId,
-    });
+    await Promise.all([
+      this.redisService.del(this.subscriptionCacheKey(event.subscriptionId)),
+      this.processedBillingEventRepository.markProcessed({
+        eventId: event.eventId,
+        eventType: event.eventType,
+        subscriptionId: event.subscriptionId,
+      }),
+    ]);
   }
 
   private async handlePlanChanged(
@@ -147,11 +152,14 @@ export class BillingEventConsumer implements OnModuleInit {
       return;
     }
 
-    await this.processedBillingEventRepository.markProcessed({
-      eventId: event.eventId,
-      eventType: event.eventType,
-      subscriptionId: event.subscriptionId,
-    });
+    await Promise.all([
+      this.redisService.del(this.subscriptionCacheKey(event.subscriptionId)),
+      this.processedBillingEventRepository.markProcessed({
+        eventId: event.eventId,
+        eventType: event.eventType,
+        subscriptionId: event.subscriptionId,
+      }),
+    ]);
   }
 
   private async handleExpired(
@@ -178,10 +186,17 @@ export class BillingEventConsumer implements OnModuleInit {
       return;
     }
 
-    await this.processedBillingEventRepository.markProcessed({
-      eventId: event.eventId,
-      eventType: event.eventType,
-      subscriptionId: event.subscriptionId,
-    });
+    await Promise.all([
+      this.redisService.del(this.subscriptionCacheKey(event.subscriptionId)),
+      this.processedBillingEventRepository.markProcessed({
+        eventId: event.eventId,
+        eventType: event.eventType,
+        subscriptionId: event.subscriptionId,
+      }),
+    ]);
+  }
+
+  private subscriptionCacheKey(id: string): string {
+    return `subscription:${id}`;
   }
 }
