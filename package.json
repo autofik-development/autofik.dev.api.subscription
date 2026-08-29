@@ -1,8 +1,8 @@
 {
-  "name": "nest-typescript-starter",
+  "name": "autofik.dev.api.subscription",
   "private": true,
   "version": "1.0.0",
-  "description": "Nest TypeScript starter repository",
+  "description": "autofik subscription api microservice",
   "license": "MIT",
   "scripts": {
     "build": "nest build",
