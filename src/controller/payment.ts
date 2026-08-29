@@ -18,8 +18,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { successResponse } from '../utils/responseUtils';
-import type { CreatePaymentInput } from '../entities/payment';
-import type { CurrentUser } from '../entities/subscription';
+import { CreatePaymentDto, CurrentUserDto } from '../dto';
 import type { UserRole } from '../enum';
 import type { UploadableFile } from '../utils/s3Utils';
 import { PaymentService } from '../service';
@@ -65,12 +64,12 @@ export class PaymentController {
   })
   async submitPayment(
     @Param('subscriptionId') subscriptionId: string,
-    @Body() body: Omit<CreatePaymentInput, 'subscriptionId'>,
+    @Body() body: Omit<CreatePaymentDto, 'subscriptionId'>,
     @UploadedFile() receipt?: UploadableFile,
     @Headers('x-user-id') userId?: string,
     @Headers('x-user-role') userRole?: string,
   ) {
-    const currentUser: CurrentUser = {
+    const currentUser: CurrentUserDto = {
       id: userId ?? DEFAULT_TEMP_USER_ID,
       role: (userRole?.trim().toUpperCase() as UserRole) ?? DEFAULT_TEMP_ROLE,
     };
@@ -101,7 +100,7 @@ export class PaymentController {
     @Headers('x-user-id') userId?: string,
     @Headers('x-user-role') userRole?: string,
   ) {
-    const currentUser: CurrentUser = {
+    const currentUser: CurrentUserDto = {
       id: userId ?? DEFAULT_TEMP_USER_ID,
       role: (userRole?.trim().toUpperCase() as UserRole) ?? DEFAULT_TEMP_ROLE,
     };

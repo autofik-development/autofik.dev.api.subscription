@@ -5,14 +5,14 @@ import {
   NestMiddleware,
 } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
-import { CurrentUser } from '../entities/subscription';
+import { CurrentUserDto } from '../dto';
 import { MicroserviceTokenSdk } from '../graphql/context/microserviceTokenSdk';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace -- required to augment Express's global Request type
   namespace Express {
     interface Request {
-      currentUser?: CurrentUser;
+      currentUser?: CurrentUserDto;
     }
   }
 }

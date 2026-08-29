@@ -11,18 +11,17 @@ import {
 // into the payment service. Removed the separate PaymentApprovalCheckerService
 import { ObjectId } from 'mongodb';
 import { randomUUID } from 'crypto';
-import { CurrentUser, Subscription } from '../entities/subscription';
-import type { SubscriptionState } from '../enum';
+import type { SubscriptionState, BillingState } from '../enum';
 import {
-  CreatePaymentInput,
-  PaymentTransaction,
-  PaymentApprovalRequestedEvent,
-  PaymentApprovalTimeoutEvent,
-} from '../entities/payment';
-import {
-  SubscriptionExpiredEvent,
-  SubscriptionPendingApprovalEvent,
-} from '../entities/subscriptionEvent';
+  CurrentUserDto,
+  SubscriptionDto,
+  CreatePaymentDto,
+  PaymentTransactionDto,
+  PaymentApprovalRequestedEventDto,
+  PaymentApprovalTimeoutEventDto,
+  SubscriptionExpiredEventDto,
+  SubscriptionPendingApprovalEventDto,
+} from '../dto';
 import { PaymentRepository } from '../repository/payment';
 import { SubscriptionRepository } from '../repository/subscription';
 import { RedisService } from '../utils/redisUtils';
@@ -38,14 +37,14 @@ export interface CreatePaymentRecordInput {
   receiptUrl?: string;
   receiptKey?: string;
   approvalDeadline?: Date;
-  status: PaymentTransaction['status'];
-  billingState: import('../enum').BillingState;
+  status: PaymentTransactionDto['status'];
+  billingState: BillingState;
   paidAt: Date;
 }
 
 export interface PaymentSubmission {
-  subscription: Subscription;
-  payment: PaymentTransaction;
+  subscription: SubscriptionDto;
+  payment: PaymentTransactionDto;
 }
 
 const APPROVAL_QUEUE = 'payment.approval.requested.queue';
@@ -80,7 +79,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
         APPROVAL_ROUTING_KEY,
         async (payload) =>
           this.handleApprovalRequested(
-            payload as PaymentApprovalRequestedEvent,
+            payload as PaymentApprovalRequestedEventDto,
           ),
       );
     } catch (error) {
@@ -100,15 +99,15 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  async onModuleDestroy(): Promise<void> {
+  onModuleDestroy(): void {
     if (this.intervalId) {
       clearInterval(this.intervalId);
     }
   }
 
   async submitPayment(
-    user: CurrentUser,
-    input: CreatePaymentInput,
+    user: CurrentUserDto,
+    input: CreatePaymentDto,
     receipt?: UploadableFile,
   ): Promise<PaymentSubmission> {
     this.assertObjectId(input.subscriptionId, 'subscriptionId');
@@ -141,7 +140,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     const receiptUrl = uploadedReceipt?.receiptUrl ?? input.receiptUrl;
     const receiptKey = uploadedReceipt?.receiptKey ?? input.receiptKey;
 
-    const paymentStatus: PaymentTransaction['status'] =
+    const paymentStatus: PaymentTransactionDto['status'] =
       receiptUrl || receiptKey ? 'SUCCESS' : 'DRAFT';
     const billingState =
       receiptUrl || receiptKey ? 'PAYMENT_SUBMITTED' : 'CREATED';
@@ -169,7 +168,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     }
 
     // Only move subscription/transaction to PENDING when a receipt exists.
-    let updatedSubscription: Subscription = subscription;
+    let updatedSubscription: SubscriptionDto = subscription;
     if (receiptUrl || receiptKey) {
       // update transaction to PENDING
       if (subscription.transactionId) {
@@ -209,16 +208,16 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
 
   async createPayment(
     input: CreatePaymentRecordInput,
-  ): Promise<PaymentTransaction> {
+  ): Promise<PaymentTransactionDto> {
     const payment = await this.paymentRepository.createPayment(input);
     this.publishPaymentCreated(payment, input.subscriptionId);
     return payment;
   }
 
   async getPayment(
-    user: CurrentUser,
+    user: CurrentUserDto,
     paymentId: string,
-  ): Promise<PaymentTransaction> {
+  ): Promise<PaymentTransactionDto> {
     this.assertObjectId(paymentId, 'paymentId');
 
     const payment = await this.paymentRepository.findPaymentById(paymentId);
@@ -235,7 +234,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
 
   async findLatestPaymentForSubscription(
     subscriptionId: string,
-  ): Promise<PaymentTransaction | undefined> {
+  ): Promise<PaymentTransactionDto | undefined> {
     return this.paymentRepository.findLatestPaymentForSubscription(
       subscriptionId,
     );
@@ -243,9 +242,9 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
 
   async updatePaymentStatus(
     paymentId: string,
-    status: PaymentTransaction['status'],
+    status: PaymentTransactionDto['status'],
     paidAt?: Date,
-  ): Promise<PaymentTransaction | undefined> {
+  ): Promise<PaymentTransactionDto | undefined> {
     return this.paymentRepository.updatePaymentStatus(
       paymentId,
       status,
@@ -254,7 +253,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
   }
 
   private publishPaymentCreated(
-    payment: PaymentTransaction,
+    payment: PaymentTransactionDto,
     subscriptionId: string,
   ): void {
     this.logger.log(
@@ -263,10 +262,10 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
   }
 
   private publishPaymentApprovalRequested(
-    payment: PaymentTransaction,
+    payment: PaymentTransactionDto,
     approvalDeadline: Date,
   ): void {
-    const event: PaymentApprovalRequestedEvent = {
+    const event: PaymentApprovalRequestedEventDto = {
       eventType: 'payment.approval.requested',
       paymentId: payment.id,
       subscriptionId: payment.subscriptionId,
@@ -285,8 +284,8 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
   }
 
   private publishSubscriptionPendingApproval(
-    subscription: Subscription,
-    payment: PaymentTransaction,
+    subscription: SubscriptionDto,
+    payment: PaymentTransactionDto,
   ): void {
     if (!payment.approvalDeadline) {
       this.logger.warn(
@@ -295,7 +294,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    const event: SubscriptionPendingApprovalEvent = {
+    const event: SubscriptionPendingApprovalEventDto = {
       eventType: 'subscription.pending_approval',
       eventId: randomUUID(),
       subscriptionId: subscription.id,
@@ -320,7 +319,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     state: SubscriptionState,
     expiredAt: Date,
   ): void {
-    const event: SubscriptionExpiredEvent = {
+    const event: SubscriptionExpiredEventDto = {
       eventType: 'subscription.expired',
       eventId: randomUUID(),
       subscriptionId,
@@ -336,7 +335,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async handleApprovalRequested(
-    event: PaymentApprovalRequestedEvent,
+    event: PaymentApprovalRequestedEventDto,
   ): Promise<void> {
     this.logger.log(
       `Received approval requested event for paymentId=${event.paymentId} subscriptionId=${event.subscriptionId}`,
@@ -395,7 +394,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
           );
         }
 
-        const timeoutEvent: PaymentApprovalTimeoutEvent = {
+        const timeoutEvent: PaymentApprovalTimeoutEventDto = {
           eventType: 'payment.approval.timeout',
           paymentId: payment.id,
           subscriptionId: payment.subscriptionId,
@@ -432,9 +431,9 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async getOwnedSubscription(
-    user: CurrentUser,
+    user: CurrentUserDto,
     subscriptionId: string,
-  ): Promise<Subscription> {
+  ): Promise<SubscriptionDto> {
     const subscription = await this.getSubscription(subscriptionId);
     if (subscription.userId !== user.id) {
       throw new ForbiddenException('Subscription belongs to another user');
@@ -442,8 +441,10 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     return subscription;
   }
 
-  private async getSubscription(subscriptionId: string): Promise<Subscription> {
-    const cached = await this.redisService.get<Subscription>(
+  private async getSubscription(
+    subscriptionId: string,
+  ): Promise<SubscriptionDto> {
+    const cached = await this.redisService.get<SubscriptionDto>(
       this.subscriptionCacheKey(subscriptionId),
     );
     if (cached) {

@@ -2,7 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { MongoRepository } from 'typeorm';
 import { ObjectId } from 'mongodb';
-import { Subscription, SubscriptionEntity } from '../entities/subscription';
+import { SubscriptionEntity } from '../entities/subscription';
+import { SubscriptionDto } from '../dto';
 import {
   PlanTier,
   RejectionReason,
@@ -23,7 +24,7 @@ export class SubscriptionRepository {
     userRole: UserRole;
     planId: string;
     tier: PlanTier;
-  }): Promise<Subscription> {
+  }): Promise<SubscriptionDto> {
     const subscription = this.subscriptionRepository.create({
       userId: input.userId,
       userRole: input.userRole,
@@ -37,7 +38,7 @@ export class SubscriptionRepository {
     return this.toSubscription(saved);
   }
 
-  async findSubscriptionById(id: string): Promise<Subscription | undefined> {
+  async findSubscriptionById(id: string): Promise<SubscriptionDto | undefined> {
     const subscription = await this.subscriptionRepository.findOneBy(
       this.byObjectId<SubscriptionEntity>(id),
     );
@@ -57,7 +58,7 @@ export class SubscriptionRepository {
 
   async findLatestSubscriptionForUser(
     userId: string,
-  ): Promise<Subscription | undefined> {
+  ): Promise<SubscriptionDto | undefined> {
     const subscriptions = await this.subscriptionRepository.find({
       where: { userId },
     });
@@ -73,7 +74,7 @@ export class SubscriptionRepository {
     id: string,
     planId: string,
     tier: PlanTier,
-  ): Promise<Subscription | undefined> {
+  ): Promise<SubscriptionDto | undefined> {
     const subscription = await this.findSubscriptionEntityById(id);
     if (!subscription) {
       return undefined;
@@ -91,7 +92,7 @@ export class SubscriptionRepository {
   async updateSubscriptionTransactionId(
     id: string,
     transactionId: string,
-  ): Promise<Subscription | undefined> {
+  ): Promise<SubscriptionDto | undefined> {
     const subscription = await this.findSubscriptionEntityById(id);
     if (!subscription) {
       return undefined;
@@ -118,7 +119,7 @@ export class SubscriptionRepository {
       expAt?: Date;
       transactionHash?: string;
     },
-  ): Promise<Subscription | undefined> {
+  ): Promise<SubscriptionDto | undefined> {
     const subscription = await this.findSubscriptionEntityById(id);
     if (!subscription) {
       return undefined;
@@ -139,7 +140,7 @@ export class SubscriptionRepository {
       expAt?: Date;
       tokenBalance?: number;
     },
-  ): Promise<Subscription | undefined> {
+  ): Promise<SubscriptionDto | undefined> {
     const subscription = await this.findSubscriptionEntityById(id);
     if (!subscription) {
       return undefined;
@@ -152,7 +153,7 @@ export class SubscriptionRepository {
 
   async findSubscriptionsByStatus(
     status?: SubscriptionStatus,
-  ): Promise<Subscription[]> {
+  ): Promise<SubscriptionDto[]> {
     const subscriptions = status
       ? await this.subscriptionRepository.find({ where: { status } })
       : await this.subscriptionRepository.find();
@@ -164,7 +165,7 @@ export class SubscriptionRepository {
       .map((subscription) => this.toSubscription(subscription));
   }
 
-  private toSubscription(subscription: SubscriptionEntity): Subscription {
+  private toSubscription(subscription: SubscriptionEntity): SubscriptionDto {
     return {
       id: subscription.id.toHexString(),
       userId: subscription.userId,

@@ -3,10 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
 import { ObjectId } from 'mongodb';
 import { MongoRepository } from 'typeorm';
-import {
-  PaymentTransaction,
-  PaymentTransactionEntity,
-} from '../entities/payment';
+import { PaymentTransactionEntity } from '../entities/payment';
+import { PaymentTransactionDto } from '../dto';
 import { BillingState, PaymentStatus } from '../enum';
 
 @Injectable()
@@ -28,7 +26,7 @@ export class PaymentRepository {
     status: PaymentStatus;
     billingState: BillingState;
     paidAt?: Date;
-  }): Promise<PaymentTransaction> {
+  }): Promise<PaymentTransactionDto> {
     const payment = this.paymentRepository.create({
       subscriptionId: this.toObjectId(input.subscriptionId),
       userId: input.userId,
@@ -47,7 +45,9 @@ export class PaymentRepository {
     return this.toPayment(saved);
   }
 
-  async findPaymentById(id: string): Promise<PaymentTransaction | undefined> {
+  async findPaymentById(
+    id: string,
+  ): Promise<PaymentTransactionDto | undefined> {
     const payment = await this.paymentRepository.findOneBy(
       this.byObjectId<PaymentTransactionEntity>(id),
     );
@@ -57,7 +57,7 @@ export class PaymentRepository {
 
   async findLatestPaymentForSubscription(
     subscriptionId: string,
-  ): Promise<PaymentTransaction | undefined> {
+  ): Promise<PaymentTransactionDto | undefined> {
     const payments = await this.paymentRepository.find({
       where: { subscriptionId: this.toObjectId(subscriptionId) },
     });
@@ -73,7 +73,7 @@ export class PaymentRepository {
     id: string,
     status: PaymentStatus,
     paidAt?: Date,
-  ): Promise<PaymentTransaction | undefined> {
+  ): Promise<PaymentTransactionDto | undefined> {
     const payment = await this.paymentRepository.findOneBy(
       this.byObjectId<PaymentTransactionEntity>(id),
     );
@@ -93,7 +93,7 @@ export class PaymentRepository {
       status?: PaymentStatus;
       approvalDeadline?: Date;
     },
-  ): Promise<PaymentTransaction | undefined> {
+  ): Promise<PaymentTransactionDto | undefined> {
     const payment = await this.paymentRepository.findOneBy(
       this.byObjectId<PaymentTransactionEntity>(id),
     );
@@ -109,7 +109,7 @@ export class PaymentRepository {
 
   async findPendingPaymentsPastDeadline(
     now: Date,
-  ): Promise<PaymentTransaction[]> {
+  ): Promise<PaymentTransactionDto[]> {
     const payments = await this.paymentRepository.find({
       where: { status: 'PENDING' },
     });
@@ -126,7 +126,7 @@ export class PaymentRepository {
   async updateBillingState(
     id: string,
     billingState: BillingState,
-  ): Promise<PaymentTransaction | undefined> {
+  ): Promise<PaymentTransactionDto | undefined> {
     const payment = await this.paymentRepository.findOneBy(
       this.byObjectId<PaymentTransactionEntity>(id),
     );
@@ -140,7 +140,7 @@ export class PaymentRepository {
     return this.toPayment(saved);
   }
 
-  private toPayment(payment: PaymentTransactionEntity): PaymentTransaction {
+  private toPayment(payment: PaymentTransactionEntity): PaymentTransactionDto {
     return {
       id: payment.id.toHexString(),
       subscriptionId: payment.subscriptionId.toHexString(),

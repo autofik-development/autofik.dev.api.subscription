@@ -1,10 +1,10 @@
 import { SpanKind } from '@opentelemetry/api';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import {
-  SubscriptionApprovedEvent,
+  SubscriptionApprovedEventDto,
   SubscriptionEventType,
-  SubscriptionExpiredEvent,
-} from '../entities/subscriptionEvent';
+  SubscriptionExpiredEventDto,
+} from '../dto';
 import { PlanTier } from '../enum';
 import { ProcessedBillingEventRepository } from '../repository/billingEvent';
 import { SubscriptionRepository } from '../repository/subscription';
@@ -14,11 +14,14 @@ import { withSpan } from '../graphql/plugin/spanTracing';
 const QUEUE = 'subscription.billing-events';
 const ROUTING_PATTERN = 'billing.*';
 
-type SubscriptionRenewedEvent = Omit<SubscriptionApprovedEvent, 'eventType'> & {
+type SubscriptionRenewedEvent = Omit<
+  SubscriptionApprovedEventDto,
+  'eventType'
+> & {
   eventType: Extract<SubscriptionEventType, 'subscription.renewed'>;
 };
 type SubscriptionPlanChangedEvent = Omit<
-  SubscriptionApprovedEvent,
+  SubscriptionApprovedEventDto,
   'eventType'
 > & {
   eventType: Extract<SubscriptionEventType, 'subscription.plan_changed'>;
@@ -27,7 +30,7 @@ type SubscriptionPlanChangedEvent = Omit<
 type InboundBillingEvent =
   | SubscriptionRenewedEvent
   | SubscriptionPlanChangedEvent
-  | SubscriptionExpiredEvent;
+  | SubscriptionExpiredEventDto;
 
 @Injectable()
 export class BillingEventConsumer implements OnModuleInit {
@@ -151,7 +154,9 @@ export class BillingEventConsumer implements OnModuleInit {
     });
   }
 
-  private async handleExpired(event: SubscriptionExpiredEvent): Promise<void> {
+  private async handleExpired(
+    event: SubscriptionExpiredEventDto,
+  ): Promise<void> {
     if (
       await this.processedBillingEventRepository.hasProcessed(event.eventId)
     ) {

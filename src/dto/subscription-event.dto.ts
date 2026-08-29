@@ -10,7 +10,7 @@ export type SubscriptionEventType =
   | 'subscription.cancelled'
   | 'subscription.expired';
 
-export interface SubscriptionApprovedEvent {
+export class SubscriptionApprovedEventDto {
   eventType: Extract<SubscriptionEventType, 'subscription.approved'>;
   eventId: string;
   subscriptionId: string;
@@ -39,7 +39,7 @@ export interface SubscriptionApprovedEvent {
  * waiting on admin approval, and that it will auto-expire if not approved
  * by approvalDeadline.
  */
-export interface SubscriptionPendingApprovalEvent {
+export class SubscriptionPendingApprovalEventDto {
   eventType: Extract<SubscriptionEventType, 'subscription.pending_approval'>;
   eventId: string;
   subscriptionId: string;
@@ -58,7 +58,7 @@ export interface SubscriptionPendingApprovalEvent {
  * subscription's status to EXPIRED on receipt; status flips back to ACTIVE
  * automatically on a later 'subscription.renewed'/'subscription.plan_changed'.
  */
-export interface SubscriptionExpiredEvent {
+export class SubscriptionExpiredEventDto {
   eventType: Extract<SubscriptionEventType, 'subscription.expired'>;
   eventId: string;
   subscriptionId: string;

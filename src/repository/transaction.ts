@@ -3,7 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
 import { ObjectId } from 'mongodb';
 import { MongoRepository } from 'typeorm';
-import { Transaction, TransactionEntity } from '../entities/transaction';
+import { TransactionEntity } from '../entities/transaction';
+import { TransactionDto } from '../dto';
 import { PaymentStatus } from '../enum';
 
 @Injectable()
@@ -20,7 +21,7 @@ export class TransactionRepository {
     amount: number;
     currency: string;
     status: PaymentStatus;
-  }): Promise<Transaction> {
+  }): Promise<TransactionDto> {
     const transaction = this.transactionRepository.create({
       subscriptionId: this.toObjectId(input.subscriptionId),
       userId: input.userId,
@@ -34,7 +35,7 @@ export class TransactionRepository {
     return this.toTransaction(saved);
   }
 
-  async findTransactionById(id: string): Promise<Transaction | undefined> {
+  async findTransactionById(id: string): Promise<TransactionDto | undefined> {
     const transaction = await this.transactionRepository.findOneBy(
       this.byObjectId<TransactionEntity>(id),
     );
@@ -47,7 +48,7 @@ export class TransactionRepository {
     status: PaymentStatus,
     paidAt?: Date,
     transactionHash?: string,
-  ): Promise<Transaction | undefined> {
+  ): Promise<TransactionDto | undefined> {
     const transaction = await this.transactionRepository.findOneBy(
       this.byObjectId<TransactionEntity>(id),
     );
@@ -71,7 +72,7 @@ export class TransactionRepository {
     return this.toTransaction(saved);
   }
 
-  private toTransaction(transaction: TransactionEntity): Transaction {
+  private toTransaction(transaction: TransactionEntity): TransactionDto {
     return {
       id: transaction.id.toHexString(),
       subscriptionId: transaction.subscriptionId.toHexString(),
