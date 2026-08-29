@@ -173,14 +173,10 @@ export class SubscriptionService {
     this.assertObjectId(subscriptionId, 'subscriptionId');
 
     const subscription = await this.getSubscription(subscriptionId);
-    const plan = await this.getPlan(
-      subscription.planId,
-      undefined,
-      publishableKey,
-    );
-    const payment = await this.paymentService.findLatestPaymentForSubscription(
-      subscription.id,
-    );
+    const [plan, payment] = await Promise.all([
+      this.getPlan(subscription.planId, undefined, publishableKey),
+      this.paymentService.findLatestPaymentForSubscription(subscription.id),
+    ]);
 
     return { subscription, plan, payment };
   }
@@ -207,6 +203,14 @@ export class SubscriptionService {
     }
 
     const now = new Date();
+
+    // Independent of the subscription status update below - runs concurrently.
+    const paymentUpdatePromise = this.paymentService.updatePaymentStatus(
+      detail.payment.id,
+      'SUCCESS',
+      now,
+    );
+
     let updatedTransaction: TransactionDto | undefined;
     if (detail.subscription.transactionId) {
       updatedTransaction =
@@ -221,8 +225,8 @@ export class SubscriptionService {
       );
     }
 
-    const activeSubscription =
-      await this.subscriptionRepository.updateSubscriptionStatus(
+    const [activeSubscription, payment] = await Promise.all([
+      this.subscriptionRepository.updateSubscriptionStatus(
         detail.subscription.id,
         {
           status: 'ACTIVE',
@@ -235,13 +239,9 @@ export class SubscriptionService {
           expAt: this.calculateExpiration(now, detail.plan.billingCycle),
           transactionHash: updatedTransaction?.transactionHash,
         },
-      );
-
-    const payment = await this.paymentService.updatePaymentStatus(
-      detail.payment.id,
-      'SUCCESS',
-      now,
-    );
+      ),
+      paymentUpdatePromise,
+    ]);
 
     if (!activeSubscription || !payment) {
       throw new NotFoundException('Subscription or payment was not found');
@@ -279,19 +279,25 @@ export class SubscriptionService {
       );
     }
 
-    if (detail.subscription.transactionId) {
-      await this.transactionService.updateTransactionStatus(
-        detail.subscription.transactionId,
-        'FAILED',
-      );
-    } else {
+    if (!detail.subscription.transactionId) {
       this.logger.warn(
         `transactions row not found for subscriptionId=${detail.subscription.id}; skipping transaction sync`,
       );
     }
 
-    const rejectedSubscription =
-      await this.subscriptionRepository.updateSubscriptionStatus(
+    // All three writes below are independent - different documents, no
+    // data dependency - so they run concurrently instead of sequentially.
+    const transactionId = detail.subscription.transactionId;
+    const transactionUpdatePromise: Promise<TransactionDto | undefined> =
+      transactionId
+        ? this.transactionService.updateTransactionStatus(
+            transactionId,
+            'FAILED',
+          )
+        : Promise.resolve<TransactionDto | undefined>(undefined);
+
+    const subscriptionUpdatePromise =
+      this.subscriptionRepository.updateSubscriptionStatus(
         detail.subscription.id,
         {
           status: 'REJECTED',
@@ -302,12 +308,16 @@ export class SubscriptionService {
         },
       );
 
-    const payment = detail.payment
-      ? await this.paymentService.updatePaymentStatus(
-          detail.payment.id,
-          'FAILED',
-        )
-      : undefined;
+    const paymentUpdatePromise: Promise<PaymentTransactionDto | undefined> =
+      detail.payment
+        ? this.paymentService.updatePaymentStatus(detail.payment.id, 'FAILED')
+        : Promise.resolve<PaymentTransactionDto | undefined>(undefined);
+
+    const [, rejectedSubscription, payment] = await Promise.all([
+      transactionUpdatePromise,
+      subscriptionUpdatePromise,
+      paymentUpdatePromise,
+    ]);
 
     if (!rejectedSubscription) {
       throw new NotFoundException(

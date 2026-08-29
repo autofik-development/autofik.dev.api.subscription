@@ -55,6 +55,7 @@ const CHECK_INTERVAL_MS = Number(
 const APPROVAL_TIMEOUT_MS = Number(
   process.env.PAYMENT_APPROVAL_TIMEOUT_MS ?? 24 * 60 * 60 * 1000,
 );
+const CACHE_TTL_SECONDS = 60;
 
 @Injectable()
 export class PaymentService implements OnModuleInit, OnModuleDestroy {
@@ -369,64 +370,74 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
       `Found ${expiredPayments.length} pending payment(s) past deadline`,
     );
 
-    for (const payment of expiredPayments) {
-      try {
-        await this.paymentRepository.updatePaymentStatus(payment.id, 'FAILED');
-        await this.paymentRepository.updateBillingState(payment.id, 'TIMEOUT');
+    await Promise.allSettled(
+      expiredPayments.map((payment) =>
+        this.processExpiredPayment(payment, now),
+      ),
+    );
+  }
 
-        const subscription =
-          await this.subscriptionRepository.findSubscriptionById(
-            payment.subscriptionId,
-          );
+  private async processExpiredPayment(
+    payment: PaymentTransactionDto,
+    now: Date,
+  ): Promise<void> {
+    try {
+      // These two writes touch the same payment document sequentially -
+      // running them concurrently risks one overwriting the other's field.
+      await this.paymentRepository.updatePaymentStatus(payment.id, 'FAILED');
+      await this.paymentRepository.updateBillingState(payment.id, 'TIMEOUT');
 
-        await this.subscriptionRepository.updateSubscriptionStatus(
+      const [subscription] = await Promise.all([
+        this.subscriptionRepository.findSubscriptionById(
+          payment.subscriptionId,
+        ),
+        this.subscriptionRepository.updateSubscriptionStatus(
           payment.subscriptionId,
           {
             status: 'EXPIRED',
             state: 'EXPIRED',
           },
-        );
-
-        if (subscription?.transactionId) {
-          await this.transactionService.updateTransactionStatus(
-            subscription.transactionId,
-            'FAILED',
-          );
-        }
-
-        const timeoutEvent: PaymentApprovalTimeoutEventDto = {
-          eventType: 'payment.approval.timeout',
-          paymentId: payment.id,
-          subscriptionId: payment.subscriptionId,
-          userId: payment.userId,
-          amount: payment.amount,
-          currency: payment.currency,
-          requestedAt: payment.createdAt,
-          deadline: payment.approvalDeadline ?? now.toISOString(),
-          expiredAt: now.toISOString(),
-          reason: 'approval deadline passed',
-        };
-
-        this.rabbitMQService.publish(timeoutEvent.eventType, timeoutEvent);
-        this.logger.log(
-          `Published payment.approval.timeout for paymentId=${payment.id}`,
-        );
-
-        this.publishSubscriptionExpired(
-          payment.subscriptionId,
-          payment.userId,
-          'EXPIRED',
-          now,
-        );
-
-        await this.redisService.del(
+        ),
+        this.redisService.del(
           this.subscriptionCacheKey(payment.subscriptionId),
-        );
-      } catch (error) {
-        this.logger.error(
-          `Error handling approval timeout for paymentId=${payment.id}: ${error instanceof Error ? error.message : error}`,
+        ),
+      ]);
+
+      if (subscription?.transactionId) {
+        await this.transactionService.updateTransactionStatus(
+          subscription.transactionId,
+          'FAILED',
         );
       }
+
+      const timeoutEvent: PaymentApprovalTimeoutEventDto = {
+        eventType: 'payment.approval.timeout',
+        paymentId: payment.id,
+        subscriptionId: payment.subscriptionId,
+        userId: payment.userId,
+        amount: payment.amount,
+        currency: payment.currency,
+        requestedAt: payment.createdAt,
+        deadline: payment.approvalDeadline ?? now.toISOString(),
+        expiredAt: now.toISOString(),
+        reason: 'approval deadline passed',
+      };
+
+      this.rabbitMQService.publish(timeoutEvent.eventType, timeoutEvent);
+      this.logger.log(
+        `Published payment.approval.timeout for paymentId=${payment.id}`,
+      );
+
+      this.publishSubscriptionExpired(
+        payment.subscriptionId,
+        payment.userId,
+        'EXPIRED',
+        now,
+      );
+    } catch (error) {
+      this.logger.error(
+        `Error handling approval timeout for paymentId=${payment.id}: ${error instanceof Error ? error.message : error}`,
+      );
     }
   }
 
@@ -463,6 +474,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     await this.redisService.set(
       this.subscriptionCacheKey(subscriptionId),
       subscription,
+      CACHE_TTL_SECONDS,
     );
 
     return subscription;

@@ -3,6 +3,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   ObjectIdColumn,
   UpdateDateColumn,
 } from 'typeorm';
@@ -15,6 +16,8 @@ import type {
 } from '../enum';
 
 @Entity('subscriptions')
+@Index(['userId', 'createdAt'])
+@Index(['status', 'createdAt'])
 export class SubscriptionEntity {
   @ObjectIdColumn()
   id!: ObjectId;
