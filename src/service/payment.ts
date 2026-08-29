@@ -11,7 +11,7 @@ import {
 // into the payment service. Removed the separate PaymentApprovalCheckerService
 import { ObjectId } from 'mongodb';
 import { randomUUID } from 'crypto';
-import type { SubscriptionState } from '../enum';
+import type { SubscriptionState, BillingState } from '../enum';
 import {
   CurrentUserDto,
   SubscriptionDto,
@@ -38,7 +38,7 @@ export interface CreatePaymentRecordInput {
   receiptKey?: string;
   approvalDeadline?: Date;
   status: PaymentTransactionDto['status'];
-  billingState: import('../enum').BillingState;
+  billingState: BillingState;
   paidAt: Date;
 }
 
@@ -99,7 +99,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  async onModuleDestroy(): Promise<void> {
+  onModuleDestroy(): void {
     if (this.intervalId) {
       clearInterval(this.intervalId);
     }

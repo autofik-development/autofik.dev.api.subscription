@@ -211,13 +211,25 @@ export class MedusaPlanService {
       : [];
 
     return rawItems.map((item, index) => ({
-      feature: String(item),
+      feature: this.toSafeString(item),
       displayOrder: index + 1,
     }));
   }
 
+  private toSafeString(value: unknown): string {
+    if (typeof value === 'string') {
+      return value;
+    }
+
+    if (typeof value === 'number' || typeof value === 'boolean') {
+      return String(value);
+    }
+
+    return '';
+  }
+
   private toTier(value: unknown, fallbackKey?: string): PlanTier {
-    const normalized = String(value ?? fallbackKey ?? '')
+    const normalized = this.toSafeString(value ?? fallbackKey)
       .trim()
       .toUpperCase();
 
@@ -238,9 +250,7 @@ export class MedusaPlanService {
   }
 
   private toUserRole(value: unknown): UserRole | undefined {
-    const normalized = String(value ?? '')
-      .trim()
-      .toUpperCase();
+    const normalized = this.toSafeString(value).trim().toUpperCase();
 
     if (normalized === 'GARAGE' || normalized === 'MECHANIC') {
       return normalized;
@@ -257,17 +267,13 @@ export class MedusaPlanService {
     metadataCycle: unknown,
     interval?: unknown,
   ): BillingCycle {
-    const normalized = String(metadataCycle ?? '')
-      .trim()
-      .toUpperCase();
+    const normalized = this.toSafeString(metadataCycle).trim().toUpperCase();
 
     if (normalized === 'MONTHLY' || normalized === 'YEARLY') {
       return normalized;
     }
 
-    const intervalStr = String(interval ?? '')
-      .trim()
-      .toLowerCase();
+    const intervalStr = this.toSafeString(interval).trim().toLowerCase();
     if (intervalStr === 'month' || intervalStr === 'monthly') {
       return 'MONTHLY';
     }
