@@ -2,10 +2,12 @@
 // express, mongodb, etc.) is imported so OpenTelemetry can patch them on
 // first require. It loads dotenv itself.
 import './tracing';
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { AppLogger } from './utils/appLogger';
+import { errorMessage, errorStack } from './utils/errorUtils';
 import { GlobalExceptionFilter } from './utils/exceptionFilter';
 
 async function bootstrap() {
@@ -28,4 +30,11 @@ async function bootstrap() {
 
   await app.listen(process.env.PORT ?? 4040);
 }
-void bootstrap();
+
+bootstrap().catch((error: unknown) => {
+  new Logger('Bootstrap').error(
+    `Application failed to start: ${errorMessage(error)}`,
+    errorStack(error),
+  );
+  process.exit(1);
+});

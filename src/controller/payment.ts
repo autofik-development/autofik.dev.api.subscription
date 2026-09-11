@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Headers,
+  Logger,
   Param,
   Post,
   UploadedFile,
@@ -17,6 +18,7 @@ import {
   ApiParam,
   ApiTags,
 } from '@nestjs/swagger';
+import { errorMessage, errorStack } from '../utils/errorUtils';
 import { successResponse } from '../utils/responseUtils';
 import { CreatePaymentDto, CurrentUserDto } from '../dto';
 import type { UserRole } from '../enum';
@@ -40,6 +42,8 @@ const USER_ROLE_HEADER = {
 @ApiTags('subscriptions')
 @Controller('subscriptions')
 export class PaymentController {
+  private readonly logger = new Logger(PaymentController.name);
+
   constructor(private readonly paymentService: PaymentService) {}
 
   @Post(':subscriptionId/payment')
@@ -74,20 +78,35 @@ export class PaymentController {
       role: (userRole?.trim().toUpperCase() as UserRole) ?? DEFAULT_TEMP_ROLE,
     };
 
-    const result = await this.paymentService.submitPayment(
-      currentUser,
-      {
-        subscriptionId,
-        ...body,
-      },
-      receipt,
+    this.logger.log(
+      `submitPayment start subscriptionId=${subscriptionId} userId=${currentUser.id} hasReceiptFile=${Boolean(receipt)}`,
     );
 
-    return successResponse(
-      result,
-      'Payment submitted successfully',
-      'SUBSCRIPTION_PAYMENT_SUBMIT_SUCCESS',
-    );
+    try {
+      const result = await this.paymentService.submitPayment(
+        currentUser,
+        {
+          subscriptionId,
+          ...body,
+        },
+        receipt,
+      );
+
+      this.logger.log(`submitPayment success subscriptionId=${subscriptionId}`);
+
+      return successResponse(
+        result,
+        'Payment submitted successfully',
+        'SUBSCRIPTION_PAYMENT_SUBMIT_SUCCESS',
+      );
+    } catch (error) {
+      this.logger.error(
+        `submitPayment failed subscriptionId=${subscriptionId} userId=${currentUser.id}: ${errorMessage(error)}`,
+        errorStack(error),
+      );
+
+      throw error;
+    }
   }
 
   @Get('payments/:paymentId')
@@ -105,15 +124,30 @@ export class PaymentController {
       role: (userRole?.trim().toUpperCase() as UserRole) ?? DEFAULT_TEMP_ROLE,
     };
 
-    const payment = await this.paymentService.getPayment(
-      currentUser,
-      paymentId,
+    this.logger.log(
+      `findPayment start paymentId=${paymentId} userId=${currentUser.id}`,
     );
 
-    return successResponse(
-      payment,
-      'Payment retrieved successfully',
-      'PAYMENT_GET_SUCCESS',
-    );
+    try {
+      const payment = await this.paymentService.getPayment(
+        currentUser,
+        paymentId,
+      );
+
+      this.logger.log(`findPayment success paymentId=${paymentId}`);
+
+      return successResponse(
+        payment,
+        'Payment retrieved successfully',
+        'PAYMENT_GET_SUCCESS',
+      );
+    } catch (error) {
+      this.logger.error(
+        `findPayment failed paymentId=${paymentId} userId=${currentUser.id}: ${errorMessage(error)}`,
+        errorStack(error),
+      );
+
+      throw error;
+    }
   }
 }

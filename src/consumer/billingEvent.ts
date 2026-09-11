@@ -8,6 +8,7 @@ import {
 import { PlanTier } from '../enum';
 import { ProcessedBillingEventRepository } from '../repository/billingEvent';
 import { SubscriptionRepository } from '../repository/subscription';
+import { errorMessage, errorStack } from '../utils/errorUtils';
 import { RabbitMQService } from '../utils/rabbitmqUtils';
 import { RedisService } from '../utils/redisUtils';
 import { withSpan } from '../graphql/plugin/spanTracing';
@@ -45,25 +46,47 @@ export class BillingEventConsumer implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
-    await this.rabbitMQService.subscribe(QUEUE, ROUTING_PATTERN, (payload) =>
-      this.handle(payload as InboundBillingEvent),
-    );
-    this.logger.log(`Listening on queue "${QUEUE}" (${ROUTING_PATTERN})`);
+    try {
+      await this.rabbitMQService.subscribe(QUEUE, ROUTING_PATTERN, (payload) =>
+        this.handle(payload as InboundBillingEvent),
+      );
+      this.logger.log(`Listening on queue "${QUEUE}" (${ROUTING_PATTERN})`);
+    } catch (error) {
+      this.logger.error(
+        `Failed to subscribe to queue "${QUEUE}" (${ROUTING_PATTERN}): ${errorMessage(error)}`,
+        errorStack(error),
+      );
+
+      throw error;
+    }
   }
 
   private async handle(event: InboundBillingEvent): Promise<void> {
-    await withSpan(
-      `billing-event.consume ${event.eventType}`,
-      () => this.dispatch(event),
-      {
-        kind: SpanKind.CONSUMER,
-        attributes: {
-          'billing.event_id': event.eventId,
-          'billing.event_type': event.eventType,
-          'billing.subscription_id': event.subscriptionId,
+    this.logger.log(`handle start eventType=${event.eventType}`);
+
+    try {
+      await withSpan(
+        `billing-event.consume ${event.eventType}`,
+        () => this.dispatch(event),
+        {
+          kind: SpanKind.CONSUMER,
+          attributes: {
+            'billing.event_id': event.eventId,
+            'billing.event_type': event.eventType,
+            'billing.subscription_id': event.subscriptionId,
+          },
         },
-      },
-    );
+      );
+
+      this.logger.log(`handle success eventType=${event.eventType}`);
+    } catch (error) {
+      this.logger.error(
+        `handle failed eventType=${event.eventType}: ${errorMessage(error)}`,
+        errorStack(error),
+      );
+
+      throw error;
+    }
   }
 
   private async dispatch(event: InboundBillingEvent): Promise<void> {
