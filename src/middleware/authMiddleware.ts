@@ -2,11 +2,13 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Logger,
   NestMiddleware,
 } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { CurrentUserDto } from '../dto';
 import { MicroserviceTokenSdk } from '../graphql/context/microserviceTokenSdk';
+import { errorMessage, errorStack } from '../utils/errorUtils';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace -- required to augment Express's global Request type
@@ -17,16 +19,10 @@ declare global {
   }
 }
 
-/**
- * Resolves req.currentUser from the gateway's user-context header via the
- * microservice token SDK before a route handler runs, so controllers never
- * see (and can never be tricked into trusting) a client-supplied
- * userId/role. Errors are written directly here rather than re-thrown,
- * since Nest's global exception filter only wraps the controller/pipe
- * pipeline and never sees exceptions from Express-level middleware.
- */
 @Injectable()
 export class AuthMiddleware implements NestMiddleware {
+  private readonly logger = new Logger(AuthMiddleware.name);
+
   constructor(private readonly tokenSdk: MicroserviceTokenSdk) {}
 
   use(req: Request, res: Response, next: NextFunction): void {
@@ -38,6 +34,17 @@ export class AuthMiddleware implements NestMiddleware {
       const httpStatus = isHttpException
         ? err.getStatus()
         : HttpStatus.INTERNAL_SERVER_ERROR;
+
+      if (isHttpException) {
+        this.logger.warn(
+          `Auth failed ${req.method} ${req.originalUrl} status=${httpStatus}: ${err.message}`,
+        );
+      } else {
+        this.logger.error(
+          `Auth failed ${req.method} ${req.originalUrl}: ${errorMessage(err)}`,
+          errorStack(err),
+        );
+      }
 
       res.status(httpStatus).json({
         status: 'error',

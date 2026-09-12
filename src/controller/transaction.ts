@@ -1,24 +1,40 @@
-import { Controller, Get, Param } from '@nestjs/common';
+import { Controller, Get, Logger, Param } from '@nestjs/common';
 import { ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
+import { errorMessage, errorStack } from '../utils/errorUtils';
 import { successResponse } from '../utils/responseUtils';
 import { TransactionService } from '../service/transaction';
 
 @ApiTags('transactions')
 @Controller('transactions')
 export class TransactionController {
+  private readonly logger = new Logger(TransactionController.name);
+
   constructor(private readonly transactionService: TransactionService) {}
 
   @Get(':transactionId')
   @ApiOperation({ summary: 'Get a transaction by id' })
   @ApiParam({ name: 'transactionId' })
   async findOne(@Param('transactionId') transactionId: string) {
-    const transaction =
-      await this.transactionService.getTransaction(transactionId);
+    this.logger.log(`findOne start transactionId=${transactionId}`);
 
-    return successResponse(
-      transaction,
-      'Transaction retrieved successfully',
-      'TRANSACTION_GET_SUCCESS',
-    );
+    try {
+      const transaction =
+        await this.transactionService.getTransaction(transactionId);
+
+      this.logger.log(`findOne success transactionId=${transactionId}`);
+
+      return successResponse(
+        transaction,
+        'Transaction retrieved successfully',
+        'TRANSACTION_GET_SUCCESS',
+      );
+    } catch (error) {
+      this.logger.error(
+        `findOne failed transactionId=${transactionId}: ${errorMessage(error)}`,
+        errorStack(error),
+      );
+
+      throw error;
+    }
   }
 }

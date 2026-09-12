@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Headers,
+  Logger,
   Param,
   Patch,
   Post,
@@ -16,6 +17,7 @@ import {
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
+import { errorMessage, errorStack } from '../utils/errorUtils';
 import { successResponse } from '../utils/responseUtils';
 import {
   ApproveSubscriptionDto,
@@ -53,6 +55,8 @@ const AUTHORIZATION_HEADER = {
 @ApiTags('plans')
 @Controller('plans')
 export class PlanController {
+  private readonly logger = new Logger(PlanController.name);
+
   constructor(private readonly subscriptionService: SubscriptionService) {}
 
   @Get()
@@ -63,17 +67,31 @@ export class PlanController {
     @Headers('x-user-role') userRole?: string,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
-    // When no x-user-role header is provided the caller is not fulfilling a
-    // user role (e.g. an admin or internal service), so all plans are returned
-    // unfiltered.  When a role is supplied, only plans for that role are shown.
-    const user = userRole ? toCurrentUser(undefined, userRole) : undefined;
-    const plans = await this.subscriptionService.getPlans(user, publishableKey);
+    this.logger.log(`findAll start userRole=${userRole ?? 'all'}`);
 
-    return successResponse(
-      plans,
-      'Plans retrieved successfully',
-      'PLAN_LIST_SUCCESS',
-    );
+    try {
+      
+      const user = userRole ? toCurrentUser(undefined, userRole) : undefined;
+      const plans = await this.subscriptionService.getPlans(
+        user,
+        publishableKey,
+      );
+
+      this.logger.log(`findAll success count=${plans.length}`);
+
+      return successResponse(
+        plans,
+        'Plans retrieved successfully',
+        'PLAN_LIST_SUCCESS',
+      );
+    } catch (error) {
+      this.logger.error(
+        `findAll failed userRole=${userRole ?? 'all'}: ${errorMessage(error)}`,
+        errorStack(error),
+      );
+
+      throw error;
+    }
   }
 
   @Get(':planId')
@@ -84,23 +102,38 @@ export class PlanController {
     @Param('planId') planId: string,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
-    const plan = await this.subscriptionService.getPlan(
-      planId,
-      undefined,
-      publishableKey,
-    );
+    this.logger.log(`findOne start planId=${planId}`);
 
-    return successResponse(
-      plan,
-      'Plan retrieved successfully',
-      'PLAN_GET_SUCCESS',
-    );
+    try {
+      const plan = await this.subscriptionService.getPlan(
+        planId,
+        undefined,
+        publishableKey,
+      );
+
+      this.logger.log(`findOne success planId=${planId}`);
+
+      return successResponse(
+        plan,
+        'Plan retrieved successfully',
+        'PLAN_GET_SUCCESS',
+      );
+    } catch (error) {
+      this.logger.error(
+        `findOne failed planId=${planId}: ${errorMessage(error)}`,
+        errorStack(error),
+      );
+
+      throw error;
+    }
   }
 }
 
 @ApiTags('subscriptions')
 @Controller('subscriptions')
 export class SubscriptionController {
+  private readonly logger = new Logger(SubscriptionController.name);
+
   constructor(private readonly subscriptionService: SubscriptionService) {}
 
   @Post()
@@ -113,17 +146,30 @@ export class SubscriptionController {
     @Body() body: CreateSubscriptionDto,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
-    const subscription = await this.subscriptionService.createSubscription(
-      user,
-      body,
-      publishableKey,
-    );
+    this.logger.log(`create start userId=${user.id}`);
 
-    return successResponse(
-      subscription,
-      'Subscription created successfully',
-      'SUBSCRIPTION_CREATE_SUCCESS',
-    );
+    try {
+      const subscription = await this.subscriptionService.createSubscription(
+        user,
+        body,
+        publishableKey,
+      );
+
+      this.logger.log(`create success subscriptionId=${subscription.id}`);
+
+      return successResponse(
+        subscription,
+        'Subscription created successfully',
+        'SUBSCRIPTION_CREATE_SUCCESS',
+      );
+    } catch (error) {
+      this.logger.error(
+        `create failed userId=${user.id}: ${errorMessage(error)}`,
+        errorStack(error),
+      );
+
+      throw error;
+    }
   }
 
   @Patch(':subscriptionId/plan')
@@ -138,18 +184,34 @@ export class SubscriptionController {
     @Body() body: ChangeSubscriptionPlanDto,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
-    const subscription = await this.subscriptionService.changeSubscriptionPlan(
-      user,
-      subscriptionId,
-      body,
-      publishableKey,
+    this.logger.log(
+      `changePlan start subscriptionId=${subscriptionId} userId=${user.id}`,
     );
 
-    return successResponse(
-      subscription,
-      'Subscription plan changed successfully',
-      'SUBSCRIPTION_PLAN_UPDATE_SUCCESS',
-    );
+    try {
+      const subscription =
+        await this.subscriptionService.changeSubscriptionPlan(
+          user,
+          subscriptionId,
+          body,
+          publishableKey,
+        );
+
+      this.logger.log(`changePlan success subscriptionId=${subscriptionId}`);
+
+      return successResponse(
+        subscription,
+        'Subscription plan changed successfully',
+        'SUBSCRIPTION_PLAN_UPDATE_SUCCESS',
+      );
+    } catch (error) {
+      this.logger.error(
+        `changePlan failed subscriptionId=${subscriptionId} userId=${user.id}: ${errorMessage(error)}`,
+        errorStack(error),
+      );
+
+      throw error;
+    }
   }
 
   @Get('me')
@@ -160,22 +222,38 @@ export class SubscriptionController {
     @AuthUser() user: CurrentUserDto,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
-    const subscription = await this.subscriptionService.getCurrentSubscription(
-      user,
-      publishableKey,
-    );
+    this.logger.log(`findCurrent start userId=${user.id}`);
 
-    return successResponse(
-      subscription,
-      'Current subscription retrieved successfully',
-      'SUBSCRIPTION_GET_SUCCESS',
-    );
+    try {
+      const subscription =
+        await this.subscriptionService.getCurrentSubscription(
+          user,
+          publishableKey,
+        );
+
+      this.logger.log(`findCurrent success userId=${user.id}`);
+
+      return successResponse(
+        subscription,
+        'Current subscription retrieved successfully',
+        'SUBSCRIPTION_GET_SUCCESS',
+      );
+    } catch (error) {
+      this.logger.error(
+        `findCurrent failed userId=${user.id}: ${errorMessage(error)}`,
+        errorStack(error),
+      );
+
+      throw error;
+    }
   }
 }
 
 @ApiTags('admin/subscriptions')
 @Controller('admin/subscriptions')
 export class AdminSubscriptionController {
+  private readonly logger = new Logger(AdminSubscriptionController.name);
+
   constructor(private readonly subscriptionService: SubscriptionService) {}
 
   @Get()
@@ -188,14 +266,27 @@ export class AdminSubscriptionController {
     enum: ['DRAFT', 'PENDING', 'ACTIVE', 'EXPIRED', 'CANCELLED', 'REJECTED'],
   })
   async findByStatus(@Query('status') status?: SubscriptionStatus) {
-    const subscriptions =
-      await this.subscriptionService.listAdminSubscriptions(status);
+    this.logger.log(`findByStatus start status=${status ?? 'all'}`);
 
-    return successResponse(
-      subscriptions,
-      'Subscriptions retrieved successfully',
-      'ADMIN_SUBSCRIPTION_LIST_SUCCESS',
-    );
+    try {
+      const subscriptions =
+        await this.subscriptionService.listAdminSubscriptions(status);
+
+      this.logger.log(`findByStatus success count=${subscriptions.length}`);
+
+      return successResponse(
+        subscriptions,
+        'Subscriptions retrieved successfully',
+        'ADMIN_SUBSCRIPTION_LIST_SUCCESS',
+      );
+    } catch (error) {
+      this.logger.error(
+        `findByStatus failed status=${status ?? 'all'}: ${errorMessage(error)}`,
+        errorStack(error),
+      );
+
+      throw error;
+    }
   }
 
   @Get(':subscriptionId')
@@ -206,16 +297,29 @@ export class AdminSubscriptionController {
     @Param('subscriptionId') subscriptionId: string,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
-    const detail = await this.subscriptionService.getAdminSubscriptionDetail(
-      subscriptionId,
-      publishableKey,
-    );
+    this.logger.log(`findDetail start subscriptionId=${subscriptionId}`);
 
-    return successResponse(
-      detail,
-      'Subscription detail retrieved successfully',
-      'ADMIN_SUBSCRIPTION_DETAIL_SUCCESS',
-    );
+    try {
+      const detail = await this.subscriptionService.getAdminSubscriptionDetail(
+        subscriptionId,
+        publishableKey,
+      );
+
+      this.logger.log(`findDetail success subscriptionId=${subscriptionId}`);
+
+      return successResponse(
+        detail,
+        'Subscription detail retrieved successfully',
+        'ADMIN_SUBSCRIPTION_DETAIL_SUCCESS',
+      );
+    } catch (error) {
+      this.logger.error(
+        `findDetail failed subscriptionId=${subscriptionId}: ${errorMessage(error)}`,
+        errorStack(error),
+      );
+
+      throw error;
+    }
   }
 
   @Post(':subscriptionId/approve')
@@ -228,17 +332,34 @@ export class AdminSubscriptionController {
     @Body() body: ApproveSubscriptionDto,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
-    const subscription = await this.subscriptionService.approveSubscription(
-      body.adminId ?? DEFAULT_TEMP_ADMIN_ID,
-      subscriptionId,
-      publishableKey,
+    const adminId = body.adminId ?? DEFAULT_TEMP_ADMIN_ID;
+
+    this.logger.log(
+      `approve start subscriptionId=${subscriptionId} adminId=${adminId}`,
     );
 
-    return successResponse(
-      subscription,
-      'Subscription approved successfully',
-      'ADMIN_SUBSCRIPTION_APPROVE_SUCCESS',
-    );
+    try {
+      const subscription = await this.subscriptionService.approveSubscription(
+        adminId,
+        subscriptionId,
+        publishableKey,
+      );
+
+      this.logger.log(`approve success subscriptionId=${subscriptionId}`);
+
+      return successResponse(
+        subscription,
+        'Subscription approved successfully',
+        'ADMIN_SUBSCRIPTION_APPROVE_SUCCESS',
+      );
+    } catch (error) {
+      this.logger.error(
+        `approve failed subscriptionId=${subscriptionId} adminId=${adminId}: ${errorMessage(error)}`,
+        errorStack(error),
+      );
+
+      throw error;
+    }
   }
 
   @Post(':subscriptionId/reject')
@@ -251,18 +372,35 @@ export class AdminSubscriptionController {
     @Body() body: RejectSubscriptionDto,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
-    const subscription = await this.subscriptionService.rejectSubscription(
-      body.adminId ?? DEFAULT_TEMP_ADMIN_ID,
-      subscriptionId,
-      body,
-      publishableKey,
+    const adminId = body.adminId ?? DEFAULT_TEMP_ADMIN_ID;
+
+    this.logger.log(
+      `reject start subscriptionId=${subscriptionId} adminId=${adminId}`,
     );
 
-    return successResponse(
-      subscription,
-      'Subscription rejected successfully',
-      'ADMIN_SUBSCRIPTION_REJECT_SUCCESS',
-    );
+    try {
+      const subscription = await this.subscriptionService.rejectSubscription(
+        adminId,
+        subscriptionId,
+        body,
+        publishableKey,
+      );
+
+      this.logger.log(`reject success subscriptionId=${subscriptionId}`);
+
+      return successResponse(
+        subscription,
+        'Subscription rejected successfully',
+        'ADMIN_SUBSCRIPTION_REJECT_SUCCESS',
+      );
+    } catch (error) {
+      this.logger.error(
+        `reject failed subscriptionId=${subscriptionId} adminId=${adminId}: ${errorMessage(error)}`,
+        errorStack(error),
+      );
+
+      throw error;
+    }
   }
 }
 
