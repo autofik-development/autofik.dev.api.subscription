@@ -70,7 +70,6 @@ export class PlanController {
     this.logger.log(`findAll start userRole=${userRole ?? 'all'}`);
 
     try {
-      
       const user = userRole ? toCurrentUser(undefined, userRole) : undefined;
       const plans = await this.subscriptionService.getPlans(
         user,

@@ -15,6 +15,7 @@ import { TransactionEntity } from './entities/transaction';
 import { ProcessedBillingEventEntity } from './entities/billingEvent';
 import { RabbitMQModule } from './utils/rabbitmq.module';
 import { RedisModule } from './utils/redis.module';
+import { NotificationModule } from './utils/notification.module';
 import { S3Service } from './utils/s3Utils';
 import { SubscriptionRepository } from './repository/subscription';
 import { PaymentRepository } from './repository/payment';
@@ -41,6 +42,7 @@ import { AuthMiddleware } from './middleware/authMiddleware';
     ]),
     RedisModule,
     RabbitMQModule,
+    NotificationModule,
   ],
   controllers: [
     PlanController,
