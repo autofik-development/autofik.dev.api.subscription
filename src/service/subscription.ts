@@ -23,6 +23,7 @@ import { RejectionReason } from '../enum';
 import { SubscriptionRepository } from '../repository/subscription';
 import { RabbitMQService } from '../utils/rabbitmqUtils';
 import { RedisService } from '../utils/redisUtils';
+import { OneSignalService } from '../utils/oneSignalUtils';
 import { MedusaPlanService } from './medusaPlan';
 import { PaymentService } from './payment';
 import { TransactionService } from './transaction';
@@ -52,6 +53,7 @@ export class SubscriptionService {
     private readonly transactionService: TransactionService,
     private readonly paymentService: PaymentService,
     private readonly rabbitMQService: RabbitMQService,
+    private readonly oneSignalService: OneSignalService,
   ) {}
 
   async getPlans(
@@ -252,6 +254,18 @@ export class SubscriptionService {
     );
 
     this.publishApproved(activeSubscription, detail.plan, updatedTransaction);
+    void this.oneSignalService.notify({
+      externalUserId: activeSubscription.userId,
+      heading: 'Payment approved',
+      content: `Your payment has already been approved by admin. Your ${detail.plan.tier} plan is now active.`,
+      data: {
+        type: 'subscription_status',
+        status: 'APPROVED',
+        subscriptionId: activeSubscription.id,
+        tier: detail.plan.tier,
+      },
+    });
+
     return { subscription: activeSubscription, plan: detail.plan, payment };
   }
 
@@ -330,6 +344,17 @@ export class SubscriptionService {
     );
 
     this.publishRejected(rejectedSubscription, detail.plan, payment);
+    void this.oneSignalService.notify({
+      externalUserId: rejectedSubscription.userId,
+      heading: 'Subscription payment rejected',
+      content: `Your payment for the ${detail.plan.tier} plan was rejected: ${input.reason}.`,
+      data: {
+        type: 'subscription_status',
+        status: 'REJECTED',
+        subscriptionId: rejectedSubscription.id,
+        reason: input.reason,
+      },
+    });
 
     return {
       subscription: rejectedSubscription,
