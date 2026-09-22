@@ -68,10 +68,12 @@ import { AuthMiddleware } from './middleware/authMiddleware';
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
-    // SubscriptionController's create/changePlan/me routes are the only
-    // ones that resolve an identity - PlanController and
+    // SubscriptionController and PaymentController every route resolves a
+    // caller identity, so both are gated wholesale here - PlanController and
     // AdminSubscriptionController are unauthenticated/admin-only and stay
     // untouched.
-    consumer.apply(AuthMiddleware).forRoutes(SubscriptionController);
+    consumer
+      .apply(AuthMiddleware)
+      .forRoutes(SubscriptionController, PaymentController);
   }
 }
