@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { UserRole } from '../enum';
 
 export class CurrentUserDto {
@@ -7,4 +7,7 @@ export class CurrentUserDto {
 
   @ApiProperty()
   role: UserRole;
+
+  @ApiPropertyOptional()
+  userId?: string;
 }

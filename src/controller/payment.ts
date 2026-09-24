@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Get,
-  Headers,
   Logger,
   Param,
   Post,
@@ -21,22 +20,15 @@ import {
 import { errorMessage, errorStack } from '../utils/errorUtils';
 import { successResponse } from '../utils/responseUtils';
 import { CreatePaymentDto, CurrentUserDto } from '../dto';
-import type { UserRole } from '../enum';
 import type { UploadableFile } from '../utils/s3Utils';
 import { PaymentService } from '../service';
+import { AuthUser } from '../graphql/context/authUserContext';
 
-const DEFAULT_TEMP_USER_ID = '00000000-0000-4000-8000-000000000001';
-const DEFAULT_TEMP_ROLE: UserRole = 'MECHANIC';
-
-const USER_ID_HEADER = {
-  name: 'x-user-id',
-  required: false,
-  description: `Caller's user id (defaults to a temp id if omitted)`,
-};
-const USER_ROLE_HEADER = {
-  name: 'x-user-role',
-  required: false,
-  description: 'GARAGE | MECHANIC | CUSTOM (defaults to MECHANIC if omitted)',
+const AUTHORIZATION_HEADER = {
+  name: 'authorization',
+  required: true,
+  description:
+    "Bearer access token. The caller's userId/role are resolved from the user service and cannot be supplied directly.",
 };
 
 @ApiTags('subscriptions')
@@ -51,8 +43,7 @@ export class PaymentController {
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Submit payment for a draft subscription' })
   @ApiParam({ name: 'subscriptionId' })
-  @ApiHeader(USER_ID_HEADER)
-  @ApiHeader(USER_ROLE_HEADER)
+  @ApiHeader(AUTHORIZATION_HEADER)
   @ApiBody({
     description: 'Upload a payment receipt file and optional receipt metadata',
     required: true,
@@ -67,24 +58,18 @@ export class PaymentController {
     },
   })
   async submitPayment(
+    @AuthUser() user: CurrentUserDto,
     @Param('subscriptionId') subscriptionId: string,
     @Body() body: Omit<CreatePaymentDto, 'subscriptionId'>,
     @UploadedFile() receipt?: UploadableFile,
-    @Headers('x-user-id') userId?: string,
-    @Headers('x-user-role') userRole?: string,
   ) {
-    const currentUser: CurrentUserDto = {
-      id: userId ?? DEFAULT_TEMP_USER_ID,
-      role: (userRole?.trim().toUpperCase() as UserRole) ?? DEFAULT_TEMP_ROLE,
-    };
-
     this.logger.log(
-      `submitPayment start subscriptionId=${subscriptionId} userId=${currentUser.id} hasReceiptFile=${Boolean(receipt)}`,
+      `submitPayment start subscriptionId=${subscriptionId} userId=${user.id} hasReceiptFile=${Boolean(receipt)}`,
     );
 
     try {
       const result = await this.paymentService.submitPayment(
-        currentUser,
+        user,
         {
           subscriptionId,
           ...body,
@@ -101,7 +86,7 @@ export class PaymentController {
       );
     } catch (error) {
       this.logger.error(
-        `submitPayment failed subscriptionId=${subscriptionId} userId=${currentUser.id}: ${errorMessage(error)}`,
+        `submitPayment failed subscriptionId=${subscriptionId} userId=${user.id}: ${errorMessage(error)}`,
         errorStack(error),
       );
 
@@ -112,27 +97,17 @@ export class PaymentController {
   @Get('payments/:paymentId')
   @ApiOperation({ summary: 'Get a payment by id' })
   @ApiParam({ name: 'paymentId' })
-  @ApiHeader(USER_ID_HEADER)
-  @ApiHeader(USER_ROLE_HEADER)
+  @ApiHeader(AUTHORIZATION_HEADER)
   async findPayment(
+    @AuthUser() user: CurrentUserDto,
     @Param('paymentId') paymentId: string,
-    @Headers('x-user-id') userId?: string,
-    @Headers('x-user-role') userRole?: string,
   ) {
-    const currentUser: CurrentUserDto = {
-      id: userId ?? DEFAULT_TEMP_USER_ID,
-      role: (userRole?.trim().toUpperCase() as UserRole) ?? DEFAULT_TEMP_ROLE,
-    };
-
     this.logger.log(
-      `findPayment start paymentId=${paymentId} userId=${currentUser.id}`,
+      `findPayment start paymentId=${paymentId} userId=${user.id}`,
     );
 
     try {
-      const payment = await this.paymentService.getPayment(
-        currentUser,
-        paymentId,
-      );
+      const payment = await this.paymentService.getPayment(user, paymentId);
 
       this.logger.log(`findPayment success paymentId=${paymentId}`);
 
@@ -143,7 +118,7 @@ export class PaymentController {
       );
     } catch (error) {
       this.logger.error(
-        `findPayment failed paymentId=${paymentId} userId=${currentUser.id}: ${errorMessage(error)}`,
+        `findPayment failed paymentId=${paymentId} userId=${user.id}: ${errorMessage(error)}`,
         errorStack(error),
       );
 

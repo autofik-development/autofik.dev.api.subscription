@@ -9,6 +9,7 @@ import { UserRole } from '../../enum';
 import { buildAppHeaderContext } from './appHeaderContext';
 
 const INVALID_TOKEN_STATUSES = ['unauth', 'expired', 'failed'];
+const EXPECTED_SERVICE_CODE = process.env.SERVICE_CODE;
 
 /**
  * Resolves the caller's identity from the user-context header the gateway
@@ -22,8 +23,15 @@ const INVALID_TOKEN_STATUSES = ['unauth', 'expired', 'failed'];
 @Injectable()
 export class MicroserviceTokenSdk {
   resolveCurrentUser(req: Request): CurrentUserDto {
-    const { userContext } = buildAppHeaderContext(req);
+    const { userContext, serviceCode } = buildAppHeaderContext(req);
     const user = userContext?.user;
+
+    if (
+      EXPECTED_SERVICE_CODE &&
+      serviceCode?.trim().toLowerCase() !== EXPECTED_SERVICE_CODE.toLowerCase()
+    ) {
+      throw new ForbiddenException('Request is not scoped to this service');
+    }
 
     if (!user?.uuid) {
       throw new UnauthorizedException('Missing or invalid user context');
@@ -31,7 +39,7 @@ export class MicroserviceTokenSdk {
 
     if (
       user.isLogout ||
-      INVALID_TOKEN_STATUSES.includes((user.tokenStatus || '').toLowerCase())
+      INVALID_TOKEN_STATUSES.includes((user.TokenStatus || '').toLowerCase())
     ) {
       throw new UnauthorizedException('Access token is no longer valid');
     }
@@ -42,6 +50,7 @@ export class MicroserviceTokenSdk {
 
     return {
       id: user.uuid,
+      userId: user.userId,
       role: this.toUserRole(user.role),
     };
   }
