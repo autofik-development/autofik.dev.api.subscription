@@ -89,7 +89,11 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
           return;
         }
 
-        void Promise.resolve(handler(JSON.parse(message.content.toString())))
+        // Parse and call inside the promise chain: a non-JSON body or a handler
+        // that throws synchronously must end in a nack (dead-letter), never in
+        // an exception escaping the amqplib dispatcher / an unacked message.
+        void Promise.resolve()
+          .then(() => handler(JSON.parse(message.content.toString())))
           .then(() => channel.ack(message))
           .catch((error) => {
             this.logger.error(

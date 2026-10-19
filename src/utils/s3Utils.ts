@@ -66,15 +66,21 @@ export class S3Service {
   }
 
   private buildReceiptKey(originalName: string): string {
-    const extension = extname(originalName).toLowerCase();
+    // Only a short alphanumeric extension survives; anything else (spaces, '?',
+    // '#', control characters, 300-char "extensions") is dropped.
+    const rawExtension = extname(originalName).toLowerCase();
+    const extension = /^\.[a-z0-9]{1,8}$/.test(rawExtension) ? rawExtension : '';
     return `payment-receipts/${new Date().toISOString().slice(0, 10)}/${randomUUID()}${extension}`;
   }
 
   private buildReceiptUrl(key: string): string {
+    // Encode each path segment so the URL always addresses the stored object.
+    const encodedKey = key.split('/').map(encodeURIComponent).join('/');
+
     if (this.config.publicUrl) {
-      return `${this.config.publicUrl.replace(/\/$/, '')}/${key}`;
+      return `${this.config.publicUrl.replace(/\/$/, '')}/${encodedKey}`;
     }
 
-    return `https://${this.config.bucket}.s3.${this.config.region}.amazonaws.com/${key}`;
+    return `https://${this.config.bucket}.s3.${this.config.region}.amazonaws.com/${encodedKey}`;
   }
 }

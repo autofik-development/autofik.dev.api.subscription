@@ -23,6 +23,7 @@ import { CreatePaymentDto, CurrentUserDto } from '../dto';
 import type { UploadableFile } from '../utils/s3Utils';
 import { PaymentService } from '../service';
 import { AuthUser } from '../graphql/context/authUserContext';
+import { MAX_RECEIPT_BYTES } from '../utils/receiptValidation';
 
 const AUTHORIZATION_HEADER = {
   name: 'authorization',
@@ -39,20 +40,23 @@ export class PaymentController {
   constructor(private readonly paymentService: PaymentService) {}
 
   @Post(':subscriptionId/payment')
-  @UseInterceptors(FileInterceptor('receipt'))
+  @UseInterceptors(
+    FileInterceptor('receipt', {
+      limits: { fileSize: MAX_RECEIPT_BYTES, files: 1 },
+    }),
+  )
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Submit payment for a draft subscription' })
   @ApiParam({ name: 'subscriptionId' })
   @ApiHeader(AUTHORIZATION_HEADER)
   @ApiBody({
-    description: 'Upload a payment receipt file and optional receipt metadata',
+    description:
+      'Upload a payment receipt (JPEG, PNG, WebP, HEIC/HEIF or PDF, up to 15 MB)',
     required: true,
     schema: {
       type: 'object',
       properties: {
         receipt: { type: 'string', format: 'binary' },
-        receiptUrl: { type: 'string' },
-        receiptKey: { type: 'string' },
       },
       required: ['receipt'],
     },

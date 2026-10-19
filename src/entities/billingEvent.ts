@@ -8,7 +8,7 @@ import {
 } from 'typeorm';
 
 @Entity('processed_billing_events')
-@Index(['eventId'])
+@Index(['eventId'], { unique: true })
 export class ProcessedBillingEventEntity {
   @ObjectIdColumn()
   id!: ObjectId;

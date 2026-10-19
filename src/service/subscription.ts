@@ -83,7 +83,11 @@ export class SubscriptionService {
     input: CreateSubscriptionDto,
     publishableKey?: string,
   ): Promise<SubscriptionDto> {
-    const plan = await this.getPlan(input.planId, user, publishableKey);
+    const plan = await this.getPlan(
+      this.requirePlanId(input),
+      user,
+      publishableKey,
+    );
 
     const subscription = await this.subscriptionRepository.createSubscription({
       userId: user.id,
@@ -117,6 +121,7 @@ export class SubscriptionService {
     publishableKey?: string,
   ): Promise<SubscriptionDto> {
     this.assertObjectId(subscriptionId, 'subscriptionId');
+    const planId = this.requirePlanId(input);
 
     const subscription = await this.getOwnedSubscription(user, subscriptionId);
     if (subscription.status !== 'DRAFT') {
@@ -125,7 +130,21 @@ export class SubscriptionService {
       );
     }
 
-    const plan = await this.getPlan(input.planId, user, publishableKey);
+    const plan = await this.getPlan(planId, user, publishableKey);
+
+    // The draft's transaction carries the price the user is asked to pay; it
+    // must follow the plan, otherwise the payment would use the OLD plan's amount.
+    if (subscription.transactionId) {
+      await this.transactionService.updateTransactionPlan(
+        subscription.transactionId,
+        {
+          planId: plan.id,
+          amount: plan.price,
+          currency: plan.currency ?? 'USD',
+        },
+      );
+    }
+
     const updated = await this.subscriptionRepository.updateSubscriptionPlan(
       subscriptionId,
       plan.id,
@@ -138,7 +157,7 @@ export class SubscriptionService {
       );
     }
 
-    await this.redisService.del(this.subscriptionCacheKey(subscriptionId));
+    await this.invalidateCache(subscriptionId);
     return updated;
   }
 
@@ -206,54 +225,76 @@ export class SubscriptionService {
 
     const now = new Date();
 
-    // Independent of the subscription status update below - runs concurrently.
-    const paymentUpdatePromise = this.paymentService.updatePaymentStatus(
-      detail.payment.id,
-      'SUCCESS',
-      now,
-    );
-
-    let updatedTransaction: TransactionDto | undefined;
-    if (detail.subscription.transactionId) {
-      updatedTransaction =
-        await this.transactionService.updateTransactionStatus(
-          detail.subscription.transactionId,
-          'SUCCESS',
-          now,
-        );
-    } else {
-      this.logger.warn(
-        `transactions row not found for subscriptionId=${detail.subscription.id}; skipping transaction sync`,
-      );
-    }
-
-    const [activeSubscription, payment] = await Promise.all([
-      this.subscriptionRepository.updateSubscriptionStatus(
-        detail.subscription.id,
+    // Atomic claim FIRST. Of several concurrent approvals / rejections exactly
+    // one moves the subscription out of PENDING; every other caller stops here,
+    // before touching the payment or transaction and before publishing anything.
+    const claimed =
+      await this.subscriptionRepository.transitionSubscriptionStatus(
+        detail.subscription,
         {
           status: 'ACTIVE',
           state: 'APPROVED',
           approvedBy: adminId,
           approvedAt: now,
           tokenBalance: detail.plan.tokenCredit || undefined,
-          rejectionReason: undefined,
           startAt: now,
           expAt: this.calculateExpiration(now, detail.plan.billingCycle),
-          transactionHash: updatedTransaction?.transactionHash,
         },
-      ),
-      paymentUpdatePromise,
-    ]);
-
-    if (!activeSubscription || !payment) {
-      throw new NotFoundException('Subscription or payment was not found');
+      );
+    if (!claimed) {
+      throw new BadRequestException(
+        'Only pending subscriptions can be approved',
+      );
     }
 
-    await this.redisService.del(
-      this.subscriptionCacheKey(activeSubscription.id),
-    );
+    let activeSubscription = claimed;
+    let updatedTransaction: TransactionDto | undefined;
+    let payment: PaymentTransactionDto | undefined;
 
-    this.publishApproved(activeSubscription, detail.plan, updatedTransaction);
+    try {
+      if (detail.subscription.transactionId) {
+        updatedTransaction =
+          await this.transactionService.updateTransactionStatus(
+            detail.subscription.transactionId,
+            'SUCCESS',
+            now,
+          );
+      } else {
+        this.logger.warn(
+          `transactions row not found for subscriptionId=${detail.subscription.id}; skipping transaction sync`,
+        );
+      }
+
+      payment = await this.paymentService.updatePaymentStatus(
+        detail.payment.id,
+        'SUCCESS',
+        now,
+      );
+      if (!payment) {
+        throw new NotFoundException('Subscription or payment was not found');
+      }
+
+      if (updatedTransaction?.transactionHash) {
+        await this.subscriptionRepository.setSubscriptionTransactionHash(
+          claimed.id,
+          updatedTransaction.transactionHash,
+        );
+        activeSubscription = {
+          ...claimed,
+          transactionHash: updatedTransaction.transactionHash,
+        };
+      }
+
+      await this.invalidateCache(activeSubscription.id);
+
+      this.publishApproved(activeSubscription, detail.plan, updatedTransaction);
+    } catch (error) {
+      // The decision was claimed but could not be completed (storage or broker
+      // failure). Put everything back so the admin can simply retry, instead of
+      // leaving a committed approval whose event was never sent.
+      await this.revertDecision(claimed, detail);
+      throw error;
+    }
     void this.oneSignalService.notify({
       externalUserId: activeSubscription.userId,
       heading: 'Payment approved',
@@ -266,7 +307,11 @@ export class SubscriptionService {
       },
     });
 
-    return { subscription: activeSubscription, plan: detail.plan, payment };
+    return {
+      subscription: activeSubscription,
+      plan: detail.plan,
+      payment: payment as PaymentTransactionDto,
+    };
   }
 
   async rejectSubscription(
@@ -277,7 +322,7 @@ export class SubscriptionService {
   ): Promise<AdminSubscriptionDetail> {
     this.assertObjectId(subscriptionId, 'subscriptionId');
 
-    if (!REJECTION_REASONS.includes(input.reason)) {
+    if (!REJECTION_REASONS.includes(input?.reason as RejectionReason)) {
       throw new BadRequestException(
         `reason must be one of: ${REJECTION_REASONS.join(', ')}`,
       );
@@ -299,20 +344,11 @@ export class SubscriptionService {
       );
     }
 
-    // All three writes below are independent - different documents, no
-    // data dependency - so they run concurrently instead of sequentially.
-    const transactionId = detail.subscription.transactionId;
-    const transactionUpdatePromise: Promise<TransactionDto | undefined> =
-      transactionId
-        ? this.transactionService.updateTransactionStatus(
-            transactionId,
-            'FAILED',
-          )
-        : Promise.resolve<TransactionDto | undefined>(undefined);
-
-    const subscriptionUpdatePromise =
-      this.subscriptionRepository.updateSubscriptionStatus(
-        detail.subscription.id,
+    // Atomic claim FIRST (see approveSubscription): only the caller that wins
+    // the PENDING -> REJECTED transition goes on to touch payment/transaction.
+    const rejectedSubscription =
+      await this.subscriptionRepository.transitionSubscriptionStatus(
+        detail.subscription,
         {
           status: 'REJECTED',
           state: 'REJECTED',
@@ -321,29 +357,35 @@ export class SubscriptionService {
           rejectionReason: input.reason,
         },
       );
-
-    const paymentUpdatePromise: Promise<PaymentTransactionDto | undefined> =
-      detail.payment
-        ? this.paymentService.updatePaymentStatus(detail.payment.id, 'FAILED')
-        : Promise.resolve<PaymentTransactionDto | undefined>(undefined);
-
-    const [, rejectedSubscription, payment] = await Promise.all([
-      transactionUpdatePromise,
-      subscriptionUpdatePromise,
-      paymentUpdatePromise,
-    ]);
-
     if (!rejectedSubscription) {
-      throw new NotFoundException(
-        `Subscription with id ${detail.subscription.id} not found`,
+      throw new BadRequestException(
+        'Only pending subscriptions can be rejected',
       );
     }
 
-    await this.redisService.del(
-      this.subscriptionCacheKey(rejectedSubscription.id),
-    );
+    let payment: PaymentTransactionDto | undefined;
+    try {
+      // The two remaining writes hit different documents, so they run concurrently.
+      const transactionId = detail.subscription.transactionId;
+      [, payment] = await Promise.all([
+        transactionId
+          ? this.transactionService.updateTransactionStatus(
+              transactionId,
+              'FAILED',
+            )
+          : Promise.resolve<TransactionDto | undefined>(undefined),
+        detail.payment
+          ? this.paymentService.updatePaymentStatus(detail.payment.id, 'FAILED')
+          : Promise.resolve<PaymentTransactionDto | undefined>(undefined),
+      ]);
 
-    this.publishRejected(rejectedSubscription, detail.plan, payment);
+      await this.invalidateCache(rejectedSubscription.id);
+
+      this.publishRejected(rejectedSubscription, detail.plan, payment);
+    } catch (error) {
+      await this.revertDecision(rejectedSubscription, detail);
+      throw error;
+    }
     void this.oneSignalService.notify({
       externalUserId: rejectedSubscription.userId,
       heading: 'Subscription payment rejected',
@@ -361,6 +403,44 @@ export class SubscriptionService {
       plan: detail.plan,
       payment,
     };
+  }
+
+  /**
+   * Best-effort compensation for a decision (approve / reject) that was claimed
+   * but could not be completed: restores the payment and transaction to
+   * PENDING and then the subscription to PENDING, in that order, so that nobody
+   * can act on a half-reverted subscription.
+   */
+  private async revertDecision(
+    decided: SubscriptionDto,
+    detail: AdminSubscriptionDetail,
+  ): Promise<void> {
+    const transactionId = decided.transactionId;
+
+    await Promise.allSettled([
+      transactionId
+        ? this.transactionService.updateTransactionStatus(
+            transactionId,
+            'PENDING',
+          )
+        : undefined,
+      detail.payment
+        ? this.paymentService.updatePaymentStatus(detail.payment.id, 'PENDING')
+        : undefined,
+    ]);
+
+    await this.subscriptionRepository
+      .transitionSubscriptionStatus(decided, {
+        status: 'PENDING',
+        state: 'PAYMENT_PENDING_APPROVAL',
+      })
+      .catch((error: unknown) =>
+        this.logger.error(
+          `Could not revert subscriptionId=${decided.id} to PENDING: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      );
+
+    await this.invalidateCache(decided.id);
   }
 
   private async getOwnedSubscription(
@@ -482,6 +562,16 @@ export class SubscriptionService {
     );
   }
 
+  /** The body is untrusted JSON (or absent): planId must really be a string. */
+  private requirePlanId(input: { planId?: unknown } | undefined): string {
+    const planId = input?.planId;
+    if (typeof planId !== 'string') {
+      throw new BadRequestException('planId must be a string');
+    }
+
+    return planId;
+  }
+
   private assertObjectId(value: string, field: string): void {
     if (!ObjectId.isValid(value)) {
       throw new BadRequestException(`${field} must be a valid ObjectId`);
@@ -499,6 +589,21 @@ export class SubscriptionService {
     }
 
     return resolved;
+  }
+
+  /**
+   * The cache is a 60s read-through copy; the write already committed. A Redis
+   * failure here must not turn a committed change into an error response (the
+   * atomic status transition keeps a stale copy from enabling a second approve).
+   */
+  private async invalidateCache(id: string): Promise<void> {
+    try {
+      await this.redisService.del(this.subscriptionCacheKey(id));
+    } catch (error) {
+      this.logger.warn(
+        `Cache invalidation failed for subscription ${id}; entry expires within ${CACHE_TTL_SECONDS}s: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   private subscriptionCacheKey(id: string): string {

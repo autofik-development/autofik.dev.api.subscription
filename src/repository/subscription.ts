@@ -128,6 +128,70 @@ export class SubscriptionRepository {
     return this.toSubscription(saved);
   }
 
+  /**
+   * Atomic compare-and-set on the status: the update is applied only if the
+   * subscription is STILL in `before.status`. Of several concurrent callers
+   * racing for the same transition exactly one gets the updated subscription
+   * back; the rest get undefined and must not perform any side effect.
+   *
+   * The result is merged from `before` instead of being re-read, so a winner
+   * is never left uncertain about whether it won because a follow-up read
+   * failed.
+   */
+  async transitionSubscriptionStatus(
+    before: SubscriptionDto,
+    input: {
+      status: SubscriptionStatus;
+      state: SubscriptionState;
+      approvedBy?: string;
+      approvedAt?: Date;
+      tokenBalance?: number;
+      rejectionReason?: RejectionReason;
+      startAt?: Date;
+      expAt?: Date;
+    },
+  ): Promise<SubscriptionDto | undefined> {
+    const now = new Date();
+    const changes = Object.fromEntries(
+      Object.entries({ ...input, updatedAt: now }).filter(
+        ([, value]) => value !== undefined,
+      ),
+    );
+
+    const result = await this.subscriptionRepository.updateOne(
+      { _id: this.toObjectId(before.id), status: before.status },
+      { $set: changes },
+    );
+
+    if (!result.matchedCount) {
+      return undefined;
+    }
+
+    return {
+      ...before,
+      status: input.status,
+      state: input.state,
+      approvedBy: input.approvedBy ?? before.approvedBy,
+      approvedAt: this.toOptionalISOString(input.approvedAt) ?? before.approvedAt,
+      tokenBalance: input.tokenBalance ?? before.tokenBalance,
+      rejectionReason: input.rejectionReason ?? before.rejectionReason,
+      startAt: this.toOptionalISOString(input.startAt) ?? before.startAt,
+      expAt: this.toOptionalISOString(input.expAt) ?? before.expAt,
+      updatedAt: now.toISOString(),
+    };
+  }
+
+  /** Single-field write: unlike a status update it can never undo a concurrent transition. */
+  async setSubscriptionTransactionHash(
+    id: string,
+    transactionHash: string,
+  ): Promise<void> {
+    await this.subscriptionRepository.updateOne(
+      { _id: this.toObjectId(id) },
+      { $set: { transactionHash } },
+    );
+  }
+
   async updateFromBillingEvent(
     id: string,
     input: {

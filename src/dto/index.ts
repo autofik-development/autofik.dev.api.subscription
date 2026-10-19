@@ -4,7 +4,6 @@ export * from './subscription.dto';
 export * from './create-subscription.dto';
 export * from './change-subscription-plan.dto';
 export * from './reject-subscription.dto';
-export * from './approve-subscription.dto';
 export * from './payment.dto';
 export * from './transaction.dto';
 export * from './subscription-event.dto';

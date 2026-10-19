@@ -52,12 +52,6 @@ export class CreatePaymentDto {
 
   @ApiPropertyOptional()
   role?: string;
-
-  @ApiPropertyOptional()
-  receiptUrl?: string;
-
-  @ApiPropertyOptional()
-  receiptKey?: string;
 }
 
 export class PaymentApprovalRequestedEventDto {

@@ -2,6 +2,7 @@ import { SpanKind } from '@opentelemetry/api';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import {
   SubscriptionApprovedEventDto,
+  SubscriptionDto,
   SubscriptionEventType,
   SubscriptionExpiredEventDto,
 } from '../dto';
@@ -15,6 +16,9 @@ import { withSpan } from '../graphql/plugin/spanTracing';
 
 const QUEUE = 'subscription.billing-events';
 const ROUTING_PATTERN = 'billing.*';
+
+const OBJECT_ID_PATTERN = /^[0-9a-f]{24}$/i;
+const PLAN_TIERS: PlanTier[] = ['FREE', 'STARTER', 'STANDARD', 'PRO'];
 
 type SubscriptionRenewedEvent = Omit<
   SubscriptionApprovedEventDto,
@@ -33,6 +37,13 @@ type InboundBillingEvent =
   | SubscriptionRenewedEvent
   | SubscriptionPlanChangedEvent
   | SubscriptionExpiredEventDto;
+
+/** Thrown for a malformed event: the message is nacked, no state changes. */
+class InvalidBillingEventError extends Error {
+  constructor(reason: string) {
+    super(`Invalid billing event: ${reason}`);
+  }
+}
 
 @Injectable()
 export class BillingEventConsumer implements OnModuleInit {
@@ -62,26 +73,30 @@ export class BillingEventConsumer implements OnModuleInit {
   }
 
   private async handle(event: InboundBillingEvent): Promise<void> {
-    this.logger.log(`handle start eventType=${event.eventType}`);
+    if (typeof event !== 'object' || event === null || Array.isArray(event)) {
+      throw new InvalidBillingEventError('payload must be an object');
+    }
+
+    this.logger.log(`handle start eventType=${String(event.eventType)}`);
 
     try {
       await withSpan(
-        `billing-event.consume ${event.eventType}`,
+        `billing-event.consume ${String(event.eventType)}`,
         () => this.dispatch(event),
         {
           kind: SpanKind.CONSUMER,
           attributes: {
-            'billing.event_id': event.eventId,
-            'billing.event_type': event.eventType,
-            'billing.subscription_id': event.subscriptionId,
+            'billing.event_id': String(event.eventId),
+            'billing.event_type': String(event.eventType),
+            'billing.subscription_id': String(event.subscriptionId),
           },
         },
       );
 
-      this.logger.log(`handle success eventType=${event.eventType}`);
+      this.logger.log(`handle success eventType=${String(event.eventType)}`);
     } catch (error) {
       this.logger.error(
-        `handle failed eventType=${event.eventType}: ${errorMessage(error)}`,
+        `handle failed eventType=${String(event.eventType)}: ${errorMessage(error)}`,
         errorStack(error),
       );
 
@@ -102,121 +117,186 @@ export class BillingEventConsumer implements OnModuleInit {
         return;
       default:
         this.logger.debug(
-          `Ignoring unhandled eventType: ${(event as { eventType: string }).eventType}`,
+          `Ignoring unhandled eventType: ${String((event as { eventType: unknown }).eventType)}`,
         );
     }
   }
 
   private async handleRenewed(event: SubscriptionRenewedEvent): Promise<void> {
-    if (
-      await this.processedBillingEventRepository.hasProcessed(event.eventId)
-    ) {
-      this.logger.warn(
-        `Duplicate ${event.eventType} event ${event.eventId} for subscription ${event.subscriptionId} — skipped`,
+    this.requireIdentifiers(event);
+    const expAt = this.requireDate(event.expAt, 'expAt');
+    const tokenBalance = this.optionalTokenBalance(event.tokenBalance);
+
+    await this.applyOnce(event, async () => {
+      const current = await this.activatableSubscription(event);
+      if (!current || !this.canBeActivated(current, event)) {
+        return current;
+      }
+
+      return this.subscriptionRepository.updateFromBillingEvent(
+        event.subscriptionId,
+        { status: 'ACTIVE', state: 'APPROVED', expAt, tokenBalance },
       );
-      return;
-    }
-
-    const updated = await this.subscriptionRepository.updateFromBillingEvent(
-      event.subscriptionId,
-      {
-        status: 'ACTIVE',
-        state: 'APPROVED',
-        expAt: new Date(event.expAt),
-        tokenBalance: event.tokenBalance,
-      },
-    );
-
-    if (!updated) {
-      this.logger.warn(
-        `Subscription ${event.subscriptionId} not found for ${event.eventType} event ${event.eventId}`,
-      );
-      return;
-    }
-
-    await Promise.all([
-      this.redisService.del(this.subscriptionCacheKey(event.subscriptionId)),
-      this.processedBillingEventRepository.markProcessed({
-        eventId: event.eventId,
-        eventType: event.eventType,
-        subscriptionId: event.subscriptionId,
-      }),
-    ]);
+    });
   }
 
   private async handlePlanChanged(
     event: SubscriptionPlanChangedEvent,
   ): Promise<void> {
-    if (
-      await this.processedBillingEventRepository.hasProcessed(event.eventId)
-    ) {
-      this.logger.warn(
-        `Duplicate ${event.eventType} event ${event.eventId} for subscription ${event.subscriptionId} — skipped`,
+    this.requireIdentifiers(event);
+    const expAt = this.requireDate(event.expAt, 'expAt');
+    const tokenBalance = this.optionalTokenBalance(event.tokenBalance);
+
+    if (typeof event.planId !== 'string' || event.planId.trim().length === 0) {
+      throw new InvalidBillingEventError('planId must be a non-empty string');
+    }
+    if (!PLAN_TIERS.includes(event.tier as PlanTier)) {
+      throw new InvalidBillingEventError(
+        `tier must be one of ${PLAN_TIERS.join(', ')}`,
       );
-      return;
     }
 
-    const updated = await this.subscriptionRepository.updateFromBillingEvent(
-      event.subscriptionId,
-      {
-        planId: event.planId,
-        tier: event.tier as PlanTier,
-        status: 'ACTIVE',
-        state: 'APPROVED',
-        expAt: new Date(event.expAt),
-        tokenBalance: event.tokenBalance,
-      },
-    );
+    await this.applyOnce(event, async () => {
+      const current = await this.activatableSubscription(event);
+      if (!current || !this.canBeActivated(current, event)) {
+        return current;
+      }
 
-    if (!updated) {
-      this.logger.warn(
-        `Subscription ${event.subscriptionId} not found for ${event.eventType} event ${event.eventId}`,
+      return this.subscriptionRepository.updateFromBillingEvent(
+        event.subscriptionId,
+        {
+          planId: event.planId,
+          tier: event.tier as PlanTier,
+          status: 'ACTIVE',
+          state: 'APPROVED',
+          expAt,
+          tokenBalance,
+        },
       );
-      return;
-    }
-
-    await Promise.all([
-      this.redisService.del(this.subscriptionCacheKey(event.subscriptionId)),
-      this.processedBillingEventRepository.markProcessed({
-        eventId: event.eventId,
-        eventType: event.eventType,
-        subscriptionId: event.subscriptionId,
-      }),
-    ]);
+    });
   }
 
   private async handleExpired(
     event: SubscriptionExpiredEventDto,
   ): Promise<void> {
-    if (
-      await this.processedBillingEventRepository.hasProcessed(event.eventId)
-    ) {
+    this.requireIdentifiers(event);
+
+    await this.applyOnce(event, () =>
+      this.subscriptionRepository.updateFromBillingEvent(event.subscriptionId, {
+        status: 'EXPIRED',
+        state: 'EXPIRED',
+      }),
+    );
+  }
+
+  /**
+   * Exactly-once application. The eventId is claimed FIRST through a unique
+   * index (an atomic insert), so concurrent duplicates lose the claim and are
+   * skipped instead of all being applied. If applying fails - or the
+   * subscription does not exist - the claim is released so a redelivery can
+   * retry.
+   */
+  private async applyOnce(
+    event: InboundBillingEvent,
+    apply: () => Promise<SubscriptionDto | undefined>,
+  ): Promise<void> {
+    const claimed = await this.processedBillingEventRepository.claim({
+      eventId: event.eventId,
+      eventType: event.eventType,
+      subscriptionId: event.subscriptionId,
+    });
+
+    if (!claimed) {
       this.logger.warn(
         `Duplicate ${event.eventType} event ${event.eventId} for subscription ${event.subscriptionId} — skipped`,
       );
       return;
     }
 
-    const updated = await this.subscriptionRepository.updateFromBillingEvent(
-      event.subscriptionId,
-      { status: 'EXPIRED', state: 'EXPIRED' },
-    );
+    try {
+      const updated = await apply();
 
-    if (!updated) {
-      this.logger.warn(
-        `Subscription ${event.subscriptionId} not found for ${event.eventType} event ${event.eventId}`,
-      );
-      return;
+      if (!updated) {
+        this.logger.warn(
+          `Subscription ${event.subscriptionId} not found for ${event.eventType} event ${event.eventId}`,
+        );
+        await this.processedBillingEventRepository.release(event.eventId);
+        return;
+      }
+
+      await this.redisService.del(this.subscriptionCacheKey(event.subscriptionId));
+    } catch (error) {
+      await this.processedBillingEventRepository
+        .release(event.eventId)
+        .catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /**
+   * Renewals and plan changes only make sense for a subscription that has
+   * been paid for (ACTIVE) or has lapsed (EXPIRED). A DRAFT / PENDING /
+   * REJECTED subscription must not become ACTIVE through a billing event.
+   */
+  private activatableSubscription(
+    event: InboundBillingEvent,
+  ): Promise<SubscriptionDto | undefined> {
+    return this.subscriptionRepository.findSubscriptionById(event.subscriptionId);
+  }
+
+  private canBeActivated(
+    current: SubscriptionDto,
+    event: InboundBillingEvent,
+  ): boolean {
+    if (current.status === 'ACTIVE' || current.status === 'EXPIRED') {
+      return true;
     }
 
-    await Promise.all([
-      this.redisService.del(this.subscriptionCacheKey(event.subscriptionId)),
-      this.processedBillingEventRepository.markProcessed({
-        eventId: event.eventId,
-        eventType: event.eventType,
-        subscriptionId: event.subscriptionId,
-      }),
-    ]);
+    this.logger.warn(
+      `Ignoring ${event.eventType} event ${event.eventId}: subscription ${current.id} is ${current.status}`,
+    );
+    return false;
+  }
+
+  private requireIdentifiers(event: InboundBillingEvent): void {
+    if (typeof event.eventId !== 'string' || event.eventId.trim().length === 0) {
+      throw new InvalidBillingEventError('eventId must be a non-empty string');
+    }
+    if (
+      typeof event.subscriptionId !== 'string' ||
+      !OBJECT_ID_PATTERN.test(event.subscriptionId)
+    ) {
+      throw new InvalidBillingEventError(
+        'subscriptionId must be a 24-character hex string',
+      );
+    }
+  }
+
+  private requireDate(value: unknown, field: string): Date {
+    const date =
+      typeof value === 'string' || typeof value === 'number'
+        ? new Date(value)
+        : undefined;
+
+    if (!date || Number.isNaN(date.getTime())) {
+      throw new InvalidBillingEventError(`${field} must be a valid date`);
+    }
+
+    return date;
+  }
+
+  private optionalTokenBalance(value: unknown): number | undefined {
+    if (value === undefined || value === null) {
+      return undefined;
+    }
+
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+      throw new InvalidBillingEventError(
+        'tokenBalance must be a finite number >= 0',
+      );
+    }
+
+    return value;
   }
 
   private subscriptionCacheKey(id: string): string {

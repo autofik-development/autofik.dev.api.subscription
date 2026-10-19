@@ -68,7 +68,8 @@ export class MedusaPlanService {
     publishableKey: string,
     user?: CurrentUserDto,
   ): Promise<PlanDto> {
-    const normalizedPlanId = planId?.trim();
+    const normalizedPlanId =
+      typeof planId === 'string' ? planId.trim() : undefined;
 
     if (!normalizedPlanId) {
       throw new BadRequestException('planId is required');
@@ -106,19 +107,81 @@ export class MedusaPlanService {
 
   private async getMedusaPlans(publishableKey: string): Promise<MedusaPlan[]> {
     const cacheKey = this.plansCacheKey(publishableKey);
-    const cached = await this.redisService.get<MedusaPlan[]>(cacheKey);
+    const cached = await this.redisService.get<unknown>(cacheKey);
     if (cached) {
-      return cached;
+      return this.usablePlans(cached);
     }
 
     const response = await this.fetchJson<{
       plans?: MedusaPlan[];
       data?: { plans?: MedusaPlan[] };
     }>('/store/plans', publishableKey);
-    const plans = response.data?.plans ?? response.plans ?? [];
+    // The catalogue is untrusted JSON: a null body, a non-object body or a
+    // malformed entry must neither crash the request nor reach a transaction.
+    const body: { plans?: unknown; data?: { plans?: unknown } } =
+      response !== null && typeof response === 'object' ? response : {};
+    const data =
+      body.data !== null && typeof body.data === 'object' ? body.data : {};
+    const plans = this.usablePlans(data.plans ?? body.plans);
 
     await this.redisService.set(cacheKey, plans, PLAN_CACHE_TTL_SECONDS);
     return plans;
+  }
+
+  /** Keeps only entries that can be safely mapped and priced; skips the rest. */
+  private usablePlans(candidate: unknown): MedusaPlan[] {
+    if (!Array.isArray(candidate)) {
+      return [];
+    }
+
+    return candidate.filter((entry): entry is MedusaPlan => {
+      const usable = this.isUsablePlan(entry);
+      if (!usable) {
+        this.logger.warn('Skipping a malformed plan from the Medusa catalogue');
+      }
+      return usable;
+    });
+  }
+
+  private isUsablePlan(entry: unknown): boolean {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      return false;
+    }
+
+    const plan = entry as MedusaPlan;
+    if (typeof plan.id !== 'string' || plan.id.trim().length === 0) {
+      return false;
+    }
+
+    // The price becomes the amount a user is asked to pay: it must be a real,
+    // finite, non-negative number.
+    const price = this.parsePrice(plan.price);
+    if (!Number.isFinite(price) || price < 0) {
+      return false;
+    }
+
+    try {
+      this.toPlan(plan);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private parsePrice(value: unknown): number {
+    if (value === undefined || value === null) {
+      return 0;
+    }
+
+    if (typeof value === 'number') {
+      return value;
+    }
+
+    if (typeof value === 'string' && value.trim().length > 0) {
+      return Number(value);
+    }
+
+    return Number.NaN;
   }
 
   private plansCacheKey(publishableKey: string): string {
@@ -223,8 +286,11 @@ export class MedusaPlanService {
         plan.role ?? metadata.user_role ?? metadata.userRole,
       ),
       description: plan.description,
-      price: Number(plan.price ?? 0),
-      currency: plan.currency_code?.toUpperCase(),
+      price: this.parsePrice(plan.price),
+      currency:
+        typeof plan.currency_code === 'string'
+          ? plan.currency_code.toUpperCase()
+          : undefined,
       tokenCredit: this.toOptionalNumber(
         metadata.token_credit ?? metadata.tokenCredit ?? plan.yearly_tokens,
       ),

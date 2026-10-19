@@ -72,6 +72,23 @@ export class TransactionRepository {
     return this.toTransaction(saved);
   }
 
+  async updateTransactionPlan(
+    id: string,
+    input: { planId: string; amount: number; currency: string },
+  ): Promise<TransactionDto | undefined> {
+    const transaction = await this.transactionRepository.findOneBy(
+      this.byObjectId<TransactionEntity>(id),
+    );
+
+    if (!transaction) {
+      return undefined;
+    }
+
+    const updated = this.transactionRepository.merge(transaction, input);
+    const saved = await this.transactionRepository.save(updated);
+    return this.toTransaction(saved);
+  }
+
   private toTransaction(transaction: TransactionEntity): TransactionDto {
     return {
       id: transaction.id.toHexString(),

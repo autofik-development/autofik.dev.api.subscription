@@ -1,0 +1,22 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": "..",
+  "testEnvironment": "node",
+  "testRegex": "test/fuzz/.*\\.fuzz-spec\\.ts$",
+  "setupFiles": ["<rootDir>/test/fuzz/support/env.ts"],
+  "testTimeout": 120000,
+  "transform": {
+    "^.+\\.ts$": [
+      "@swc/jest",
+      {
+        "jsc": {
+          "target": "es2022",
+          "parser": { "syntax": "typescript", "decorators": true },
+          "transform": { "legacyDecorator": true, "decoratorMetadata": true },
+          "keepClassNames": true
+        },
+        "module": { "type": "commonjs" }
+      }
+    ]
+  }
+}
