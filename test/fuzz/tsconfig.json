@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "incremental": false,
+    "rootDir": "../..",
+    "types": ["jest", "node"],
+    "esModuleInterop": true,
+    "strictPropertyInitialization": false
+  },
+  "include": ["./**/*.ts"]
+}

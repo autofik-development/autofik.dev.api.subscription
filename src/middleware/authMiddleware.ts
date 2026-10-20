@@ -15,6 +15,54 @@ declare global {
   namespace Express {
     interface Request {
       currentUser?: CurrentUserDto;
+      currentAdminId?: string;
+    }
+  }
+}
+
+function rejectUnauthenticated(
+  logger: Logger,
+  err: unknown,
+  req: Request,
+  res: Response,
+): void {
+  const isHttpException = err instanceof HttpException;
+  const httpStatus = isHttpException
+    ? err.getStatus()
+    : HttpStatus.INTERNAL_SERVER_ERROR;
+
+  if (isHttpException) {
+    logger.warn(
+      `Auth failed ${req.method} ${req.originalUrl} status=${httpStatus}: ${err.message}`,
+    );
+  } else {
+    logger.error(
+      `Auth failed ${req.method} ${req.originalUrl}: ${errorMessage(err)}`,
+      errorStack(err),
+    );
+  }
+
+  res.status(httpStatus).json({
+    status: 'error',
+    message: isHttpException ? err.message : 'Internal server error',
+    code: HttpStatus[httpStatus] ?? 'ERROR',
+    data: null,
+  });
+}
+
+/** Gateway-verified ADMIN identity for /admin/* routes. */
+@Injectable()
+export class AdminAuthMiddleware implements NestMiddleware {
+  private readonly logger = new Logger(AdminAuthMiddleware.name);
+
+  constructor(private readonly tokenSdk: MicroserviceTokenSdk) {}
+
+  use(req: Request, res: Response, next: NextFunction): void {
+    try {
+      req.currentAdminId = this.tokenSdk.resolveAdminId(req);
+      next();
+    } catch (err) {
+      rejectUnauthenticated(this.logger, err, req, res);
     }
   }
 }

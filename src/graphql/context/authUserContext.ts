@@ -13,3 +13,12 @@ export const AuthUser = createParamDecorator(
     return request.currentUser;
   },
 );
+
+/**
+ * The verified admin id AdminAuthMiddleware put on the request. Only valid on
+ * routes behind that middleware (see AppModule.configure).
+ */
+export const AdminId = createParamDecorator(
+  (_: unknown, ctx: ExecutionContext): string | undefined =>
+    ctx.switchToHttp().getRequest<Request>().currentAdminId,
+);

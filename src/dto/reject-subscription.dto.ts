@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty } from '@nestjs/swagger';
 import type { RejectionReason } from '../enum';
 
 export class RejectSubscriptionDto {
@@ -11,7 +11,4 @@ export class RejectSubscriptionDto {
     ],
   })
   reason: RejectionReason;
-
-  @ApiPropertyOptional()
-  adminId?: string;
 }

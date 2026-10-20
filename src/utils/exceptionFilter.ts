@@ -17,11 +17,15 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
 
     const isHttpException = exception instanceof HttpException;
+    // Errors raised by Express middleware (body-parser: 413 payload too large,
+    // 400 malformed JSON, ...) are not HttpExceptions but carry a client-error
+    // status; honour it instead of reporting a 500.
+    const clientStatus = isHttpException ? undefined : clientErrorStatus(exception);
     const httpStatus = isHttpException
       ? exception.getStatus()
-      : HttpStatus.INTERNAL_SERVER_ERROR;
+      : (clientStatus ?? HttpStatus.INTERNAL_SERVER_ERROR);
 
-    if (!isHttpException) {
+    if (!isHttpException && clientStatus === undefined) {
       this.logger.error(
         exception instanceof Error ? exception.stack : exception,
       );
@@ -31,11 +35,34 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       status: 'error',
       message: isHttpException
         ? extractMessage(exception)
-        : 'Internal server error',
+        : clientStatus !== undefined
+          ? clientErrorMessage(exception, clientStatus)
+          : 'Internal server error',
       code: HttpStatus[httpStatus] ?? 'ERROR',
       data: null,
     });
   }
+}
+
+function clientErrorStatus(exception: unknown): number | undefined {
+  const candidate = exception as { status?: unknown; statusCode?: unknown };
+  const status = candidate?.status ?? candidate?.statusCode;
+
+  return typeof status === 'number' &&
+    Number.isInteger(status) &&
+    status >= 400 &&
+    status < 500
+    ? status
+    : undefined;
+}
+
+function clientErrorMessage(exception: unknown, status: number): string {
+  // http-errors marks messages that are safe to show with `expose`.
+  const { expose, message } = exception as { expose?: unknown; message?: unknown };
+
+  return expose === true && typeof message === 'string'
+    ? message
+    : (HttpStatus[status] ?? 'Bad request');
 }
 
 function extractMessage(exception: HttpException): string {

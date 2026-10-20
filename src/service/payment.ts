@@ -26,6 +26,7 @@ import { PaymentRepository } from '../repository/payment';
 import { SubscriptionRepository } from '../repository/subscription';
 import { RedisService } from '../utils/redisUtils';
 import { S3Service, UploadableFile } from '../utils/s3Utils';
+import { validateReceipt } from '../utils/receiptValidation';
 import { TransactionService } from './transaction';
 import { RabbitMQService } from '../utils/rabbitmqUtils';
 
@@ -134,77 +135,97 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
       subscription.transactionId,
     );
 
-    const uploadedReceipt = receipt
-      ? await this.s3Service.uploadPaymentReceipt(receipt)
-      : undefined;
+    // Content is checked before any side effect. The declared type/filename are
+    // ignored (phones send application/octet-stream, image/jpg, ...); the file
+    // is stored under the type and extension detected from its bytes.
+    const validatedReceipt = receipt ? validateReceipt(receipt) : undefined;
 
-    const receiptUrl = uploadedReceipt?.receiptUrl ?? input.receiptUrl;
-    const receiptKey = uploadedReceipt?.receiptKey ?? input.receiptKey;
+    // Atomic claim FIRST (DRAFT -> PENDING). Of several concurrent submissions
+    // for the same subscription exactly one goes on to upload, pay and publish;
+    // the others are refused before any side effect.
+    let claimed: SubscriptionDto | undefined;
+    if (receipt) {
+      claimed = await this.subscriptionRepository.transitionSubscriptionStatus(
+        subscription,
+        { status: 'PENDING', state: 'PAYMENT_PENDING_APPROVAL' },
+      );
+      if (!claimed) {
+        throw new BadRequestException(
+          'Payment can only be submitted for a draft subscription',
+        );
+      }
+    }
 
-    const paymentStatus: PaymentTransactionDto['status'] =
-      receiptUrl || receiptKey ? 'SUCCESS' : 'DRAFT';
-    const billingState =
-      receiptUrl || receiptKey ? 'PAYMENT_SUBMITTED' : 'CREATED';
+    try {
+      // Only a server-side upload counts as a receipt. A client-supplied
+      // receiptUrl / receiptKey is never trusted.
+      const uploadedReceipt =
+        receipt && validatedReceipt
+          ? await this.s3Service.uploadPaymentReceipt({
+              ...receipt,
+              originalname: `receipt.${validatedReceipt.extension}`,
+              mimetype: validatedReceipt.mimetype,
+            })
+          : undefined;
 
-    const approvalDeadline =
-      receiptUrl || receiptKey
+      const receiptUrl = uploadedReceipt?.receiptUrl;
+      const receiptKey = uploadedReceipt?.receiptKey;
+
+      const paymentStatus: PaymentTransactionDto['status'] = claimed
+        ? 'PENDING'
+        : 'DRAFT';
+      const billingState = claimed ? 'PAYMENT_SUBMITTED' : 'CREATED';
+      const approvalDeadline = claimed
         ? new Date(Date.now() + APPROVAL_TIMEOUT_MS)
         : undefined;
 
-    const payment = await this.createPayment({
-      subscriptionId: subscription.id,
-      userId: subscription.userId,
-      amount: transaction.amount,
-      currency: transaction.currency,
-      receiptUrl,
-      receiptKey,
-      approvalDeadline,
-      status: paymentStatus,
-      billingState,
-      paidAt: new Date(),
-    });
+      const payment = await this.createPayment({
+        subscriptionId: subscription.id,
+        userId: subscription.userId,
+        amount: transaction.amount,
+        currency: transaction.currency,
+        receiptUrl,
+        receiptKey,
+        approvalDeadline,
+        status: paymentStatus,
+        billingState,
+        paidAt: new Date(),
+      });
 
-    if (approvalDeadline) {
-      this.publishPaymentApprovalRequested(payment, approvalDeadline);
-    }
+      if (approvalDeadline) {
+        this.publishPaymentApprovalRequested(payment, approvalDeadline);
+      }
 
-    // Only move subscription/transaction to PENDING when a receipt exists.
-    let updatedSubscription: SubscriptionDto = subscription;
-    if (receiptUrl || receiptKey) {
-      // update transaction to PENDING
-      if (subscription.transactionId) {
+      if (claimed) {
         await this.transactionService.updateTransactionStatus(
           subscription.transactionId,
           'PENDING',
         );
+
+        // Advance billing state now that the approval deadline is set
+        await this.paymentRepository.updateBillingState(
+          payment.id,
+          'PENDING_APPROVAL',
+        );
+
+        this.publishSubscriptionPendingApproval(claimed, payment);
       }
 
-      const pendingSubscription =
-        await this.subscriptionRepository.updateSubscriptionStatus(
-          subscription.id,
-          {
-            status: 'PENDING',
-            state: 'PAYMENT_PENDING_APPROVAL',
-          },
-        );
-      if (!pendingSubscription) {
-        throw new NotFoundException(
-          `Subscription with id ${subscription.id} not found`,
-        );
+      return { subscription: claimed ?? subscription, payment };
+    } catch (error) {
+      if (claimed) {
+        // Undo the claim so the user can submit again; best effort.
+        await this.subscriptionRepository
+          .transitionSubscriptionStatus(claimed, {
+            status: 'DRAFT',
+            state: 'CREATED',
+          })
+          .catch(() => undefined);
       }
-      updatedSubscription = pendingSubscription;
-
-      // Advance billing state to PENDING_APPROVAL now that the approval deadline is set
-      await this.paymentRepository.updateBillingState(
-        payment.id,
-        'PENDING_APPROVAL',
-      );
-
-      this.publishSubscriptionPendingApproval(updatedSubscription, payment);
+      throw error;
+    } finally {
+      await this.invalidateCache(subscription.id);
     }
-
-    await this.redisService.del(this.subscriptionCacheKey(subscription.id));
-    return { subscription: updatedSubscription, payment };
   }
 
   async createPayment(
@@ -382,26 +403,26 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     now: Date,
   ): Promise<void> {
     try {
+      // Atomic: expire only if the subscription is STILL pending. If an admin
+      // approved or rejected it in the meantime, leave everything untouched.
+      const pending = await this.subscriptionRepository.findSubscriptionById(
+        payment.subscriptionId,
+      );
+      const subscription = pending
+        ? await this.subscriptionRepository.transitionSubscriptionStatus(
+            pending,
+            { status: 'EXPIRED', state: 'EXPIRED' },
+          )
+        : undefined;
+      if (!subscription) {
+        return;
+      }
+
       // These two writes touch the same payment document sequentially -
       // running them concurrently risks one overwriting the other's field.
       await this.paymentRepository.updatePaymentStatus(payment.id, 'FAILED');
       await this.paymentRepository.updateBillingState(payment.id, 'TIMEOUT');
-
-      const [subscription] = await Promise.all([
-        this.subscriptionRepository.findSubscriptionById(
-          payment.subscriptionId,
-        ),
-        this.subscriptionRepository.updateSubscriptionStatus(
-          payment.subscriptionId,
-          {
-            status: 'EXPIRED',
-            state: 'EXPIRED',
-          },
-        ),
-        this.redisService.del(
-          this.subscriptionCacheKey(payment.subscriptionId),
-        ),
-      ]);
+      await this.invalidateCache(payment.subscriptionId);
 
       if (subscription?.transactionId) {
         await this.transactionService.updateTransactionStatus(
@@ -478,6 +499,17 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     );
 
     return subscription;
+  }
+
+  /** Best effort: the write already committed, a Redis hiccup must not fail the request. */
+  private async invalidateCache(id: string): Promise<void> {
+    try {
+      await this.redisService.del(this.subscriptionCacheKey(id));
+    } catch (error) {
+      this.logger.warn(
+        `Cache invalidation failed for subscription ${id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   private subscriptionCacheKey(id: string): string {

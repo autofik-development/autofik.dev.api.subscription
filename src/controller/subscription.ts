@@ -20,7 +20,6 @@ import {
 import { errorMessage, errorStack } from '../utils/errorUtils';
 import { successResponse } from '../utils/responseUtils';
 import {
-  ApproveSubscriptionDto,
   ChangeSubscriptionPlanDto,
   CreateSubscriptionDto,
   CurrentUserDto,
@@ -28,10 +27,9 @@ import {
 } from '../dto';
 import type { SubscriptionStatus, UserRole } from '../enum';
 import { SubscriptionService } from '../service/subscription';
-import { AuthUser } from '../graphql/context/authUserContext';
+import { AdminId, AuthUser } from '../graphql/context/authUserContext';
 
 const DEFAULT_TEMP_USER_ID = '00000000-0000-4000-8000-000000000001';
-const DEFAULT_TEMP_ADMIN_ID = '00000000-0000-4000-8000-000000000999';
 const DEFAULT_TEMP_ROLE: UserRole = 'MECHANIC';
 
 const USER_ROLE_HEADER = {
@@ -325,14 +323,12 @@ export class AdminSubscriptionController {
   @ApiOperation({ summary: 'Approve a pending subscription' })
   @ApiParam({ name: 'subscriptionId' })
   @ApiHeader(PUBLISHABLE_KEY_HEADER)
-  @ApiBody({ type: ApproveSubscriptionDto })
+  @ApiHeader(AUTHORIZATION_HEADER)
   async approve(
+    @AdminId() adminId: string,
     @Param('subscriptionId') subscriptionId: string,
-    @Body() body: ApproveSubscriptionDto,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
-    const adminId = body.adminId ?? DEFAULT_TEMP_ADMIN_ID;
-
     this.logger.log(
       `approve start subscriptionId=${subscriptionId} adminId=${adminId}`,
     );
@@ -366,13 +362,13 @@ export class AdminSubscriptionController {
   @ApiParam({ name: 'subscriptionId' })
   @ApiHeader(PUBLISHABLE_KEY_HEADER)
   @ApiBody({ type: RejectSubscriptionDto })
+  @ApiHeader(AUTHORIZATION_HEADER)
   async reject(
+    @AdminId() adminId: string,
     @Param('subscriptionId') subscriptionId: string,
     @Body() body: RejectSubscriptionDto,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
-    const adminId = body.adminId ?? DEFAULT_TEMP_ADMIN_ID;
-
     this.logger.log(
       `reject start subscriptionId=${subscriptionId} adminId=${adminId}`,
     );

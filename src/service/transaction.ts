@@ -1,10 +1,11 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { ObjectId } from 'mongodb';
-import { TransactionDto } from '../dto';
+import { CurrentUserDto, TransactionDto } from '../dto';
 import { TransactionRepository } from '../repository/transaction';
 
 export interface CreateTransactionInput {
@@ -56,6 +57,28 @@ export class TransactionService {
     }
 
     return transaction;
+  }
+
+  async getOwnedTransaction(
+    user: CurrentUserDto,
+    transactionId: string,
+  ): Promise<TransactionDto> {
+    const transaction = await this.getTransaction(transactionId);
+    if (transaction.userId !== user.id) {
+      throw new ForbiddenException('Transaction belongs to another user');
+    }
+
+    return transaction;
+  }
+
+  async updateTransactionPlan(
+    transactionId: string,
+    input: { planId: string; amount: number; currency: string },
+  ): Promise<TransactionDto | undefined> {
+    return this.transactionRepository.updateTransactionPlan(
+      transactionId,
+      input,
+    );
   }
 
   async findTransactionById(

@@ -6,7 +6,9 @@ import {
 import type { Request } from 'express';
 import { CurrentUserDto } from '../../dto';
 import { UserRole } from '../../enum';
-import { buildAppHeaderContext } from './appHeaderContext';
+import { buildAppHeaderContext, type UserContext } from './appHeaderContext';
+
+type VerifiedClaims = NonNullable<UserContext['user']> & { uuid: string };
 
 const INVALID_TOKEN_STATUSES = ['unauth', 'expired', 'failed'];
 const EXPECTED_SERVICE_CODE = process.env.SERVICE_CODE;
@@ -23,6 +25,34 @@ const EXPECTED_SERVICE_CODE = process.env.SERVICE_CODE;
 @Injectable()
 export class MicroserviceTokenSdk {
   resolveCurrentUser(req: Request): CurrentUserDto {
+    const user = this.verifiedClaims(req);
+
+    return {
+      id: user.uuid,
+      userId: user.userId,
+      role: this.toUserRole(user.role),
+    };
+  }
+
+  /**
+   * Admin routes: the same gateway-verified identity checks as users, plus
+   * the ADMIN role. The admin id is always the verified uuid, never anything
+   * the client put in a request body.
+   */
+  resolveAdminId(req: Request): string {
+    const user = this.verifiedClaims(req);
+
+    if (
+      typeof user.role !== 'string' ||
+      user.role.trim().toUpperCase() !== 'ADMIN'
+    ) {
+      throw new ForbiddenException('Admin role is required');
+    }
+
+    return user.uuid;
+  }
+
+  private verifiedClaims(req: Request): VerifiedClaims {
     const { userContext, serviceCode } = buildAppHeaderContext(req);
     const user = userContext?.user;
 
@@ -33,7 +63,19 @@ export class MicroserviceTokenSdk {
       throw new ForbiddenException('Request is not scoped to this service');
     }
 
-    if (!user?.uuid) {
+    // Claims arrive as arbitrary JSON. Anything that is not the expected
+    // primitive type is rejected up front: a non-string uuid would otherwise
+    // flow into Mongo filters (operator injection) and a non-string
+    // TokenStatus/role would crash on .toLowerCase()/.trim().
+    if (typeof user?.uuid !== 'string' || user.uuid.trim().length === 0) {
+      throw new UnauthorizedException('Missing or invalid user context');
+    }
+
+    if (
+      user.TokenStatus !== undefined &&
+      user.TokenStatus !== null &&
+      typeof user.TokenStatus !== 'string'
+    ) {
       throw new UnauthorizedException('Missing or invalid user context');
     }
 
@@ -48,14 +90,16 @@ export class MicroserviceTokenSdk {
       throw new ForbiddenException('User profile is not fully verified');
     }
 
-    return {
-      id: user.uuid,
-      userId: user.userId,
-      role: this.toUserRole(user.role),
-    };
+    return user as VerifiedClaims;
   }
 
-  private toUserRole(role?: string): UserRole {
+  private toUserRole(role?: unknown): UserRole {
+    if (role !== undefined && role !== null && typeof role !== 'string') {
+      throw new ForbiddenException(
+        'User role is not permitted to hold a subscription',
+      );
+    }
+
     const normalized = role?.trim().toUpperCase();
 
     if (normalized === 'GARAGE' || normalized === 'MECHANIC') {
@@ -71,7 +115,7 @@ export class MicroserviceTokenSdk {
     }
 
     throw new ForbiddenException(
-      `User role '${role ?? ''}' is not permitted to hold a subscription`,
+      `User role '${String(role ?? '')}' is not permitted to hold a subscription`,
     );
   }
 }

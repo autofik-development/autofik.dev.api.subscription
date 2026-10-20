@@ -3,6 +3,8 @@ import { ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { errorMessage, errorStack } from '../utils/errorUtils';
 import { successResponse } from '../utils/responseUtils';
 import { TransactionService } from '../service/transaction';
+import { AuthUser } from '../graphql/context/authUserContext';
+import type { CurrentUserDto } from '../dto';
 
 @ApiTags('transactions')
 @Controller('transactions')
@@ -14,12 +16,17 @@ export class TransactionController {
   @Get(':transactionId')
   @ApiOperation({ summary: 'Get a transaction by id' })
   @ApiParam({ name: 'transactionId' })
-  async findOne(@Param('transactionId') transactionId: string) {
+  async findOne(
+    @AuthUser() user: CurrentUserDto,
+    @Param('transactionId') transactionId: string,
+  ) {
     this.logger.log(`findOne start transactionId=${transactionId}`);
 
     try {
-      const transaction =
-        await this.transactionService.getTransaction(transactionId);
+      const transaction = await this.transactionService.getOwnedTransaction(
+        user,
+        transactionId,
+      );
 
       this.logger.log(`findOne success transactionId=${transactionId}`);
 
