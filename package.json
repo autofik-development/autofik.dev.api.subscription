@@ -33,7 +33,7 @@
     "@aws-sdk/client-s3": "^3.1085.0",
     "@nestjs/common": "^11.0.17",
     "@nestjs/core": "^11.1.28",
-    "@nestjs/platform-express": "^12.1.1",
+    "@nestjs/platform-express": "^11.1.29",
     "@nestjs/swagger": "^11.4.6",
     "@nestjs/typeorm": "^11.0.1",
     "@onesignal/node-onesignal": "^5.18.0",
@@ -79,7 +79,7 @@
     "ts-loader": "^9.5.2",
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
-    "typescript": "^7.0.2",
+    "typescript": "^5.9.3",
     "typescript-eslint": "^8.61.0"
   },
   "jest": {

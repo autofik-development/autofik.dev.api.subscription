@@ -100,7 +100,8 @@ export class MicroserviceTokenSdk {
       );
     }
 
-    const normalized = role?.trim().toUpperCase();
+    const normalized =
+      typeof role === 'string' ? role.trim().toUpperCase() : undefined;
 
     if (normalized === 'GARAGE' || normalized === 'MECHANIC') {
       return normalized;

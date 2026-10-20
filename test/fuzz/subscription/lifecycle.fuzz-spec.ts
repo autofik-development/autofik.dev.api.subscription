@@ -89,7 +89,8 @@ const actorRefArb = fc.oneof(
 );
 const subArb = fc.nat({ max: 5 });
 
-const opArb: fc.Arbitrary<Op> = fc.oneof(
+// fast-check infers optional record keys on some TypeScript versions; the shape is exactly Op.
+const opArb = fc.oneof(
   { weight: 4, arbitrary: fc.record({ kind: fc.constant('create' as const), actor: actorArb, plan: planArb }) },
   { weight: 2, arbitrary: fc.record({ kind: fc.constant('changePlan' as const), sub: subArb, actor: actorRefArb, plan: planArb }) },
   {
@@ -114,7 +115,7 @@ const opArb: fc.Arbitrary<Op> = fc.oneof(
   },
   { weight: 6, arbitrary: fc.record({ kind: fc.constant('pay' as const), actor: actorArb }) },
   { weight: 2, arbitrary: fc.constant({ kind: 'repeatLast' as const }) },
-);
+) as unknown as fc.Arbitrary<Op>;
 
 interface ModelSub {
   id: string;
