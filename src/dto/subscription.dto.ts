@@ -54,6 +54,33 @@ export class SubscriptionDto {
   @ApiPropertyOptional()
   transactionId?: string;
 
+  @ApiPropertyOptional()
+  planName?: string;
+
+  @ApiPropertyOptional()
+  amount?: number;
+
+  @ApiPropertyOptional()
+  currency?: string;
+
+  @ApiPropertyOptional()
+  tokenCredit?: number;
+
+  @ApiPropertyOptional()
+  qrImage?: string;
+
+  @ApiPropertyOptional()
+  deepLink?: string;
+
+  @ApiPropertyOptional()
+  paymentId?: string;
+
+  @ApiPropertyOptional()
+  receiptUrl?: string;
+
+  @ApiPropertyOptional()
+  approvalDeadline?: string;
+
   @ApiProperty()
   createdAt: string;
 

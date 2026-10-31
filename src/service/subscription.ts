@@ -111,7 +111,16 @@ export class SubscriptionService {
         transaction.id,
       );
 
-    return linkedSubscription ?? subscription;
+    const base = linkedSubscription ?? subscription;
+    return {
+      ...base,
+      planName: plan.name,
+      amount: plan.price,
+      currency: plan.currency ?? 'USD',
+      tokenCredit: plan.tokenCredit,
+      qrImage: plan.qrImage,
+      deepLink: plan.deepLink,
+    };
   }
 
   async changeSubscriptionPlan(
@@ -172,12 +181,22 @@ export class SubscriptionService {
       throw new NotFoundException('Current subscription not found');
     }
 
-    const plan = await this.getPlan(subscription.planId, user, publishableKey);
+    const [plan, payment] = await Promise.all([
+      this.getPlan(subscription.planId, user, publishableKey),
+      this.paymentService.findLatestPaymentForSubscription(subscription.id),
+    ]);
 
     return {
       ...subscription,
+      planName: plan.name,
+      amount: plan.price,
+      currency: plan.currency ?? 'USD',
+      tokenCredit: plan.tokenCredit,
       qrImage: plan.qrImage,
       deepLink: plan.deepLink,
+      paymentId: payment?.id,
+      receiptUrl: payment?.receiptUrl,
+      approvalDeadline: payment?.approvalDeadline,
     };
   }
 
@@ -203,7 +222,7 @@ export class SubscriptionService {
   }
 
   async approveSubscription(
-    adminId: string,
+    adminId: string | undefined,
     subscriptionId: string,
     publishableKey?: string,
   ): Promise<AdminSubscriptionDetail> {
@@ -315,7 +334,7 @@ export class SubscriptionService {
   }
 
   async rejectSubscription(
-    adminId: string,
+    adminId: string | undefined,
     subscriptionId: string,
     input: RejectSubscriptionDto,
     publishableKey?: string,

@@ -37,6 +37,21 @@ export class PaymentTransactionDto {
   billingState: BillingState;
 
   @ApiPropertyOptional()
+  planName?: string;
+
+  @ApiPropertyOptional()
+  tier?: string;
+
+  @ApiPropertyOptional()
+  tokenCredit?: number;
+
+  @ApiPropertyOptional()
+  qrImage?: string;
+
+  @ApiPropertyOptional()
+  deepLink?: string;
+
+  @ApiPropertyOptional()
   paidAt?: string;
 
   @ApiProperty()
@@ -52,6 +67,15 @@ export class CreatePaymentDto {
 
   @ApiPropertyOptional()
   role?: string;
+
+  @ApiPropertyOptional()
+  receiptUrl?: string;
+
+  @ApiPropertyOptional()
+  receiptKey?: string;
+
+  @ApiPropertyOptional()
+  transactionHash?: string;
 }
 
 export class PaymentApprovalRequestedEventDto {
