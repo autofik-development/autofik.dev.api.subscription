@@ -3,10 +3,12 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ObjectId } from 'mongodb';
 import { CurrentUserDto, TransactionDto } from '../dto';
 import { TransactionRepository } from '../repository/transaction';
+import { MedusaPlanService } from './medusaPlan';
 
 export interface CreateTransactionInput {
   subscriptionId: string;
@@ -27,7 +29,10 @@ export interface CreateSubscriptionTransactionInput {
 
 @Injectable()
 export class TransactionService {
-  constructor(private readonly transactionRepository: TransactionRepository) {}
+  constructor(
+    private readonly transactionRepository: TransactionRepository,
+    @Optional() private readonly medusaPlanService?: MedusaPlanService,
+  ) {}
 
   async createTransaction(
     input: CreateTransactionInput,
@@ -62,10 +67,33 @@ export class TransactionService {
   async getOwnedTransaction(
     user: CurrentUserDto,
     transactionId: string,
+    publishableKey?: string,
   ): Promise<TransactionDto> {
     const transaction = await this.getTransaction(transactionId);
     if (transaction.userId !== user.id) {
       throw new ForbiddenException('Transaction belongs to another user');
+    }
+
+    if (this.medusaPlanService && transaction.planId) {
+      try {
+        const key =
+          publishableKey || process.env.MEDUSA_PUBLISHABLE_API_KEY || '';
+        const plan = await this.medusaPlanService.getPlan(
+          transaction.planId,
+          key,
+          user,
+        );
+        return {
+          ...transaction,
+          planName: plan.name,
+          tier: plan.tier,
+          tokenCredit: plan.tokenCredit,
+          qrImage: plan.qrImage,
+          deepLink: plan.deepLink,
+        };
+      } catch {
+        return transaction;
+      }
     }
 
     return transaction;

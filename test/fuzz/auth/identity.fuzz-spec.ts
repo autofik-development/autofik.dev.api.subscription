@@ -169,6 +169,20 @@ describe('user-context resolution (MicroserviceTokenSdk) [unit fuzz]', () => {
     );
   });
 
+  it('accepts profileVerify=false when requireProfileVerify=false (onboarding) and otpVerify=true', () => {
+    const ctx = baseContext();
+    ctx.user.profileVerify = false;
+    const user = sdk.resolveCurrentUser(
+      fakeReq({
+        'user-context': JSON.stringify(ctx),
+        'service-code': SERVICE_CODE,
+      }),
+      { requireProfileVerify: false },
+    );
+    expect(user.id).toBe(USERS.mechanicA.uuid);
+    expect(user.role).toBe('MECHANIC');
+  });
+
   describe('type-mutated identity documents', () => {
     // One field of an otherwise valid context is replaced by arbitrary JSON.
     const fields = [
@@ -411,6 +425,49 @@ describe('identity at the HTTP boundary [integration fuzz]', () => {
       .send({ planId: 'plan_garage_pro' });
     expect(res.status).toBe(403);
     expect(h.subs.docs.size).toBe(0);
+  });
+
+  it('POST /subscriptions allows otpVerify=true with profileVerify=false while other routes reject it with 403', async () => {
+    const unverifiedProfileHeaders = {
+      'service-code': SERVICE_CODE,
+      'x-publishable-api-key': 'pk_test',
+      'user-context': JSON.stringify({
+        user: {
+          uuid: USERS.mechanicA.uuid,
+          role: 'MECHANIC',
+          otpVerify: true,
+          profileVerify: false,
+          TokenStatus: 'active',
+          isLogout: false,
+        },
+      }),
+    };
+
+    const created = await h
+      .http()
+      .post('/subscriptions')
+      .set(unverifiedProfileHeaders)
+      .send({ planId: 'plan_mech_pro' });
+    expect(created.status).toBe(201);
+    expect(created.body.data.status).toBe('DRAFT');
+    expect(created.body.data.userId).toBe(USERS.mechanicA.uuid);
+
+    const subId = created.body.data.id as string;
+    const txId = created.body.data.transactionId as string;
+    for (const [method, path] of [
+      ['get', '/subscriptions/me'],
+      ['patch', `/subscriptions/${subId}/plan`],
+      ['post', `/subscriptions/${subId}/payment`],
+      ['get', `/subscriptions/payments/${SUB}`],
+      ['get', `/transactions/${txId}`],
+      ['get', '/admin/subscriptions'],
+      ['get', `/admin/subscriptions/${subId}`],
+      ['post', `/admin/subscriptions/${subId}/approve`],
+      ['post', `/admin/subscriptions/${subId}/reject`],
+    ] as const) {
+      const res = await call(method, path, unverifiedProfileHeaders);
+      expect(res.status).toBe(403);
+    }
   });
 
   it('hostile service-code values are rejected with 403', async () => {

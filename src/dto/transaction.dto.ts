@@ -29,6 +29,21 @@ export class TransactionDto {
   @ApiPropertyOptional()
   paidAt?: string;
 
+  @ApiPropertyOptional()
+  planName?: string;
+
+  @ApiPropertyOptional()
+  tier?: string;
+
+  @ApiPropertyOptional()
+  tokenCredit?: number;
+
+  @ApiPropertyOptional()
+  qrImage?: string;
+
+  @ApiPropertyOptional()
+  deepLink?: string;
+
   @ApiProperty()
   createdAt: string;
 }

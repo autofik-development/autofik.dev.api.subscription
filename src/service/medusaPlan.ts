@@ -336,20 +336,19 @@ export class MedusaPlanService {
       .trim()
       .toUpperCase();
 
-    if (
-      normalized === 'FREE' ||
-      normalized === 'STARTER' ||
-      normalized === 'STANDARD' ||
-      normalized === 'PRO'
-    ) {
-      return normalized;
-    }
+    const tierByNormalized: Record<string, PlanTier> = {
+      FREE: 'Free',
+      STARTER: 'Starter',
+      STANDARD: 'Standard',
+      PRO: 'Pro',
+      ACTIVE: 'Active',
+      UNLIMITED: 'Unlimited',
+      BASIC: 'Basic',
+      PREMIUM: 'Premium',
+      BUSINESS: 'Pro',
+    };
 
-    if (normalized === 'BUSINESS') {
-      return 'PRO';
-    }
-
-    return 'STANDARD';
+    return tierByNormalized[normalized] ?? 'Standard';
   }
 
   private toUserRole(value: unknown): UserRole | undefined {

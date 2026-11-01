@@ -18,7 +18,17 @@ const QUEUE = 'subscription.billing-events';
 const ROUTING_PATTERN = 'billing.*';
 
 const OBJECT_ID_PATTERN = /^[0-9a-f]{24}$/i;
-const PLAN_TIERS: PlanTier[] = ['FREE', 'STARTER', 'STANDARD', 'PRO'];
+const TIER_BY_NORMALIZED: Record<string, PlanTier> = {
+  FREE: 'Free',
+  STARTER: 'Starter',
+  STANDARD: 'Standard',
+  PRO: 'Pro',
+  ACTIVE: 'Active',
+  UNLIMITED: 'Unlimited',
+  BASIC: 'Basic',
+  PREMIUM: 'Premium',
+};
+const PLAN_TIERS: PlanTier[] = Object.values(TIER_BY_NORMALIZED);
 
 type SubscriptionRenewedEvent = Omit<
   SubscriptionApprovedEventDto,
@@ -150,7 +160,11 @@ export class BillingEventConsumer implements OnModuleInit {
     if (typeof event.planId !== 'string' || event.planId.trim().length === 0) {
       throw new InvalidBillingEventError('planId must be a non-empty string');
     }
-    if (!PLAN_TIERS.includes(event.tier as PlanTier)) {
+    const normalizedTier =
+      typeof event.tier === 'string'
+        ? TIER_BY_NORMALIZED[event.tier.trim().toUpperCase()]
+        : undefined;
+    if (!normalizedTier) {
       throw new InvalidBillingEventError(
         `tier must be one of ${PLAN_TIERS.join(', ')}`,
       );
@@ -166,7 +180,7 @@ export class BillingEventConsumer implements OnModuleInit {
         event.subscriptionId,
         {
           planId: event.planId,
-          tier: event.tier as PlanTier,
+          tier: normalizedTier,
           status: 'ACTIVE',
           state: 'APPROVED',
           expAt,

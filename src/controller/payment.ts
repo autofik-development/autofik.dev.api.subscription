@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   Logger,
   Param,
   Post,
@@ -105,13 +106,18 @@ export class PaymentController {
   async findPayment(
     @AuthUser() user: CurrentUserDto,
     @Param('paymentId') paymentId: string,
+    @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
     this.logger.log(
       `findPayment start paymentId=${paymentId} userId=${user.id}`,
     );
 
     try {
-      const payment = await this.paymentService.getPayment(user, paymentId);
+      const payment = await this.paymentService.getPayment(
+        user,
+        paymentId,
+        publishableKey,
+      );
 
       this.logger.log(`findPayment success paymentId=${paymentId}`);
 

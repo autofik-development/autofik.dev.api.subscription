@@ -1,5 +1,13 @@
 export type UserRole = 'GARAGE' | 'MECHANIC' | 'CUSTOM';
-export type PlanTier = 'FREE' | 'STARTER' | 'STANDARD' | 'PRO';
+export type PlanTier =
+  | 'Free'
+  | 'Starter'
+  | 'Standard'
+  | 'Pro'
+  | 'Active'
+  | 'Unlimited'
+  | 'Basic'
+  | 'Premium';
 export type BillingCycle = 'MONTHLY' | 'YEARLY';
 export type SubscriptionStatus =
   'DRAFT' | 'PENDING' | 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'REJECTED';

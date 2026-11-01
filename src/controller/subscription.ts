@@ -29,13 +29,10 @@ import type { SubscriptionStatus, UserRole } from '../enum';
 import { SubscriptionService } from '../service/subscription';
 import { AdminId, AuthUser } from '../graphql/context/authUserContext';
 
-const DEFAULT_TEMP_USER_ID = '00000000-0000-4000-8000-000000000001';
-const DEFAULT_TEMP_ROLE: UserRole = 'MECHANIC';
-
 const USER_ROLE_HEADER = {
   name: 'x-user-role',
   required: false,
-  description: 'GARAGE | MECHANIC | CUSTOM (defaults to MECHANIC if omitted)',
+  description: 'GARAGE | MECHANIC | CUSTOM (defaults to all if omitted)',
 };
 const PUBLISHABLE_KEY_HEADER = {
   name: 'x-publishable-api-key',
@@ -68,7 +65,8 @@ export class PlanController {
     this.logger.log(`findAll start userRole=${userRole ?? 'all'}`);
 
     try {
-      const user = userRole ? toCurrentUser(undefined, userRole) : undefined;
+      const role = toUserRole(userRole);
+      const user = role ? { id: '', role } : undefined;
       const plans = await this.subscriptionService.getPlans(
         user,
         publishableKey,
@@ -323,14 +321,13 @@ export class AdminSubscriptionController {
   @ApiOperation({ summary: 'Approve a pending subscription' })
   @ApiParam({ name: 'subscriptionId' })
   @ApiHeader(PUBLISHABLE_KEY_HEADER)
-  @ApiHeader(AUTHORIZATION_HEADER)
   async approve(
-    @AdminId() adminId: string,
+    @AdminId() adminId: string | undefined,
     @Param('subscriptionId') subscriptionId: string,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
     this.logger.log(
-      `approve start subscriptionId=${subscriptionId} adminId=${adminId}`,
+      `approve start subscriptionId=${subscriptionId} adminId=${adminId ?? 'none'}`,
     );
 
     try {
@@ -349,7 +346,7 @@ export class AdminSubscriptionController {
       );
     } catch (error) {
       this.logger.error(
-        `approve failed subscriptionId=${subscriptionId} adminId=${adminId}: ${errorMessage(error)}`,
+        `approve failed subscriptionId=${subscriptionId} adminId=${adminId ?? 'none'}: ${errorMessage(error)}`,
         errorStack(error),
       );
 
@@ -362,15 +359,14 @@ export class AdminSubscriptionController {
   @ApiParam({ name: 'subscriptionId' })
   @ApiHeader(PUBLISHABLE_KEY_HEADER)
   @ApiBody({ type: RejectSubscriptionDto })
-  @ApiHeader(AUTHORIZATION_HEADER)
   async reject(
-    @AdminId() adminId: string,
+    @AdminId() adminId: string | undefined,
     @Param('subscriptionId') subscriptionId: string,
     @Body() body: RejectSubscriptionDto,
     @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
     this.logger.log(
-      `reject start subscriptionId=${subscriptionId} adminId=${adminId}`,
+      `reject start subscriptionId=${subscriptionId} adminId=${adminId ?? 'none'}`,
     );
 
     try {
@@ -390,7 +386,7 @@ export class AdminSubscriptionController {
       );
     } catch (error) {
       this.logger.error(
-        `reject failed subscriptionId=${subscriptionId} adminId=${adminId}: ${errorMessage(error)}`,
+        `reject failed subscriptionId=${subscriptionId} adminId=${adminId ?? 'none'}: ${errorMessage(error)}`,
         errorStack(error),
       );
 
@@ -399,14 +395,7 @@ export class AdminSubscriptionController {
   }
 }
 
-function toCurrentUser(userId?: string, userRole?: string): CurrentUserDto {
-  return {
-    id: userId ?? DEFAULT_TEMP_USER_ID,
-    role: toUserRole(userRole),
-  };
-}
-
-function toUserRole(value?: string): UserRole {
+function toUserRole(value?: string): UserRole | undefined {
   const normalized = value?.trim().toUpperCase();
 
   if (normalized === 'GARAGE' || normalized === 'MECHANIC') {
@@ -421,5 +410,5 @@ function toUserRole(value?: string): UserRole {
     return 'GARAGE';
   }
 
-  return DEFAULT_TEMP_ROLE;
+  return undefined;
 }

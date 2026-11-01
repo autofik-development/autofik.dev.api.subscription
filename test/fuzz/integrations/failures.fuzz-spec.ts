@@ -99,7 +99,16 @@ describe('external dependency failures [integration fuzz]', () => {
             const res = await h.http().get('/plans');
             expect(res.status).toBe(200);
             for (const p of res.body.data) {
-              expect(['FREE', 'STARTER', 'STANDARD', 'PRO']).toContain(p.tier);
+              expect([
+                'Free',
+                'Starter',
+                'Standard',
+                'Pro',
+                'Active',
+                'Unlimited',
+                'Basic',
+                'Premium',
+              ]).toContain(p.tier);
               expect(['MONTHLY', 'YEARLY']).toContain(p.billingCycle);
               expect([undefined, 'GARAGE', 'MECHANIC', 'CUSTOM']).toContain(p.userRole);
             }

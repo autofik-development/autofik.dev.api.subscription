@@ -21,7 +21,16 @@ const VALID_STATUS_STATE: Record<string, string[]> = {
   CANCELLED: ['CANCELLED'],
 };
 const ROLES = ['GARAGE', 'MECHANIC', 'CUSTOM'];
-const TIERS = ['FREE', 'STARTER', 'STANDARD', 'PRO'];
+const TIERS = [
+  'Free',
+  'Starter',
+  'Standard',
+  'Pro',
+  'Active',
+  'Unlimited',
+  'Basic',
+  'Premium',
+];
 const REJECTION_REASONS = [
   'INVALID_RECEIPT',
   'AMOUNT_MISMATCH',
