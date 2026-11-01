@@ -27,6 +27,7 @@ import { PaymentService } from './service/payment';
 import { TransactionService } from './service/transaction';
 import { BillingEventConsumer } from './consumer/billingEvent';
 import { MicroserviceTokenSdk } from './graphql/context/microserviceTokenSdk';
+import { AdminTokenMiddleware } from './middleware/adminTokenMiddleware';
 import { AuthMiddleware } from './middleware/authMiddleware';
 
 // Payment approval subscription and timeout handling are now owned by PaymentService.
@@ -69,8 +70,8 @@ import { AuthMiddleware } from './middleware/authMiddleware';
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
     // Every route of these controllers resolves a caller identity, so they are
-    // gated wholesale. PlanController and AdminSubscriptionController are
-    // public/admin-gateway routes and do not require user-context.
+    // gated wholesale. PlanController is public and does not require
+    // user-context.
     consumer
       .apply(AuthMiddleware)
       .forRoutes(
@@ -78,5 +79,9 @@ export class AppModule implements NestModule {
         PaymentController,
         TransactionController,
       );
+    // Approving a subscription activates a paid plan: the admin routes take
+    // the shared microservice_admin_token (no caller identity), checked here
+    // and not only at the gateway.
+    consumer.apply(AdminTokenMiddleware).forRoutes(AdminSubscriptionController);
   }
 }

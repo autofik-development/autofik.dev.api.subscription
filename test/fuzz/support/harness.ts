@@ -19,10 +19,8 @@ import {
 } from '../../../src/controller/subscription';
 import { TransactionController } from '../../../src/controller/transaction';
 import { MicroserviceTokenSdk } from '../../../src/graphql/context/microserviceTokenSdk';
-import {
-  AdminAuthMiddleware,
-  AuthMiddleware,
-} from '../../../src/middleware/authMiddleware';
+import { AdminTokenMiddleware } from '../../../src/middleware/adminTokenMiddleware';
+import { AuthMiddleware } from '../../../src/middleware/authMiddleware';
 import { ProcessedBillingEventRepository } from '../../../src/repository/billingEvent';
 import { PaymentRepository } from '../../../src/repository/payment';
 import { SubscriptionRepository } from '../../../src/repository/subscription';
@@ -92,8 +90,15 @@ export const VALID_RECEIPT = Buffer.concat([
   Buffer.alloc(32, 1),
 ]);
 
-/** Headers the gateway would send for a verified ADMIN (all /admin/* routes). */
-export const adminHeaders: Record<string, string> = authHeaders(USERS.admin);
+/**
+ * Headers the gateway sends on the /admin/* routes: the shared
+ * microservice_admin_token and this service's service-code. An admin call
+ * carries no user-context - there is no customer behind it.
+ */
+export const adminHeaders: Record<string, string> = {
+  microservice_admin_token: String(process.env.MICROSERVICE_ADMIN_TOKEN),
+  'service-code': SERVICE_CODE,
+};
 
 /* ------------------------------ Medusa stub ------------------------------- */
 
@@ -316,7 +321,7 @@ export async function createHarness(): Promise<Harness> {
           TransactionController,
         );
       consumer
-        .apply(AdminAuthMiddleware)
+        .apply(AdminTokenMiddleware)
         .forRoutes(AdminSubscriptionController);
     }
   }
@@ -379,4 +384,3 @@ export async function createHarness(): Promise<Harness> {
     },
   };
 }
-

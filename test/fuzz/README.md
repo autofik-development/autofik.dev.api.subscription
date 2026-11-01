@@ -224,7 +224,7 @@ written against the broken code, where they failed for exactly the stated reason
 | B-01 | A non-string `TokenStatus`/`role` in `user-context` threw a `TypeError` → **500** from `AuthMiddleware`. | `MicroserviceTokenSdk` type-checks every claim; wrong types are 401/403. | `auth/identity` |
 | B-02 | A non-string `uuid` (incl. a Mongo operator object) became the caller id; `GET /subscriptions/me` returned **another user's subscription**. | `uuid` must be a non-empty string. | `auth/identity` (incl. the end-to-end exploit) |
 | B-03 | `GET /transactions/:id` had no auth and no ownership check. | Behind `AuthMiddleware`; `getOwnedTransaction` returns 403 for another user's transaction. | `auth/identity` |
-| B-04 | All `/admin/*` routes were unauthenticated; `adminId` came from the body. | New `AdminAuthMiddleware`: verified gateway identity **with role ADMIN**; the admin id is the verified uuid. | `auth/identity`, every admin call in the suite |
+| B-04 | All `/admin/*` routes were unauthenticated; `adminId` came from the body. | `AdminTokenMiddleware` on `AdminSubscriptionController`: the caller must send `microservice_admin_token` equal to `MICROSERVICE_ADMIN_TOKEN` (the gateway's shared admin secret); unset = 401 for everyone. Admin calls carry no user-context, so there is no admin uuid. | `auth/identity`, every admin call in the suite |
 | B-05 | An over-limit body returned **500** instead of 413. | `GlobalExceptionFilter` honours the 4xx status of non-`HttpException` errors (safe message only). | `http/inputs` |
 | B-06 | No input validation: missing body, wrong content-type, non-string `planId`, hostile `adminId.toString` → **500**. | `planId` is validated as a string (service + plan lookup); the admin id no longer comes from the body. | `http/inputs` |
 | B-07 | A non-string `adminId` was persisted as `approvedBy`. | Body `adminId` removed (see B-04). | `http/inputs` |
@@ -270,7 +270,7 @@ written against the broken code, where they failed for exactly the stated reason
 | **Not currently testable** | **Pagination, sorting and filtering parameters** other than `?status=`: they do not exist. |
 | **Not currently testable** | **Real broker behaviour** (redelivery, dead-letter exchange, prefetch): the real `RabbitMQService` is tested over a mocked `amqplib`. |
 | **Requires architectural change** | A transactional outbox for the crash-between-commit-and-publish window (see B-20), request validation via DTO classes instead of ad-hoc checks. |
-| **Requires a decision** | B-13 as fixed assumes Billing only renews paid subscriptions; `POST /subscriptions` still has no idempotency key (retries create new drafts; characterised in `idempotency.fuzz-spec.ts`); how the gateway identifies admins (B-04 assumes role `ADMIN`). |
+| **Requires a decision** | B-13 as fixed assumes Billing only renews paid subscriptions; `POST /subscriptions` still has no idempotency key (retries create new drafts; characterised in `idempotency.fuzz-spec.ts`); admin calls are identified by the shared `microservice_admin_token`, not a user (B-04), so `approvedBy` has no admin uuid. |
 | **Environment** | `npm test`, `nest build` and `eslint` are broken under TypeScript 7 (ts-jest, Nest CLI and typescript-eslint need the TS 6 JavaScript API), and strict `npm ci`/`npm install` fail with ERESOLVE. All pre-existing; the fuzz suite works around them (`@swc/jest`, `tsc` type-check, `--legacy-peer-deps`). |
 
 ## Adding tests

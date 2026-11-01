@@ -5,6 +5,8 @@
 process.env.NODE_ENV = 'test';
 process.env.JAEGER_ENABLED = 'false';
 process.env.SERVICE_CODE = 'subscription-fuzz';
+// Admin routes (AdminTokenMiddleware) are exercised with a known secret.
+process.env.MICROSERVICE_ADMIN_TOKEN = 'subscription-fuzz-admin-token';
 process.env.MEDUSA_BASE_URL = 'http://medusa.fuzz.invalid';
 process.env.MEDUSA_PUBLISHABLE_API_KEY = 'pk_fuzz';
 // Keep the in-process approval-timeout timer from ever firing on its own;
