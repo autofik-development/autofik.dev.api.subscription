@@ -167,7 +167,7 @@ describe('Mongo query semantics under hostile input [integration fuzz]', () => {
 
   it('Mongo-operator-looking STRINGS are stored and matched literally', async () => {
     for (const planId of ['$ne', '$gt', '{"$ne":null}', '$where', '$regex']) {
-      h.medusa.plans = [
+      h.planApi.plans = [
         {
           id: planId,
           key: planId,

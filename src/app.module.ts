@@ -21,7 +21,7 @@ import { SubscriptionRepository } from './repository/subscription';
 import { PaymentRepository } from './repository/payment';
 import { TransactionRepository } from './repository/transaction';
 import { ProcessedBillingEventRepository } from './repository/billingEvent';
-import { MedusaPlanService } from './service/medusaPlan';
+import { PlanService } from './service/plan';
 import { SubscriptionService } from './service/subscription';
 import { PaymentService } from './service/payment';
 import { TransactionService } from './service/transaction';
@@ -58,7 +58,7 @@ import { AuthMiddleware } from './middleware/authMiddleware';
     PaymentRepository,
     TransactionRepository,
     ProcessedBillingEventRepository,
-    MedusaPlanService,
+    PlanService,
     SubscriptionService,
     MicroserviceTokenSdk,
     PaymentService,

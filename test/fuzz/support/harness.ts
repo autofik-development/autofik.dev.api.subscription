@@ -25,7 +25,7 @@ import { ProcessedBillingEventRepository } from '../../../src/repository/billing
 import { PaymentRepository } from '../../../src/repository/payment';
 import { SubscriptionRepository } from '../../../src/repository/subscription';
 import { TransactionRepository } from '../../../src/repository/transaction';
-import { MedusaPlanService } from '../../../src/service/medusaPlan';
+import { PlanService } from '../../../src/service/plan';
 import { PaymentService } from '../../../src/service/payment';
 import { SubscriptionService } from '../../../src/service/subscription';
 import { TransactionService } from '../../../src/service/transaction';
@@ -100,7 +100,7 @@ export const adminHeaders: Record<string, string> = {
   'service-code': SERVICE_CODE,
 };
 
-/* ------------------------------ Medusa stub ------------------------------- */
+/* --------------------------- Plan service stub ---------------------------- */
 
 export const DEFAULT_PLANS = [
   {
@@ -149,25 +149,36 @@ export const DEFAULT_PLANS = [
   },
 ];
 
-export type MedusaMode =
+export type PlanServiceMode =
   | { kind: 'ok'; body?: unknown }
   | { kind: 'status'; status: number; body?: unknown }
   | { kind: 'throw' }
   | { kind: 'raw'; status: number; text: string };
 
-export class MedusaStub {
+export class PlanServiceStub {
   plans: unknown[] = DEFAULT_PLANS;
-  mode: MedusaMode = { kind: 'ok' };
+  mode: PlanServiceMode = { kind: 'ok' };
   calls = 0;
+  /** What the service sent: the URL and its X-Service-Key header. */
+  requests: Array<{ url: string; serviceKey: string | undefined }> = [];
 
   reset(): void {
     this.plans = DEFAULT_PLANS;
     this.mode = { kind: 'ok' };
     this.calls = 0;
+    this.requests = [];
   }
 
-  readonly fetch = async (): Promise<Response> => {
+  readonly fetch = async (
+    url: string | URL,
+    init?: RequestInit,
+  ): Promise<Response> => {
     this.calls += 1;
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    this.requests.push({
+      url: String(url),
+      serviceKey: headers['X-Service-Key'],
+    });
     const mode = this.mode;
 
     switch (mode.kind) {
@@ -203,7 +214,7 @@ export const PROVIDER_CLASSES = [
   SubscriptionService,
   PaymentService,
   TransactionService,
-  MedusaPlanService,
+  PlanService,
   MicroserviceTokenSdk,
   BillingEventConsumer,
 ];
@@ -225,7 +236,7 @@ export interface Harness {
   rabbit: FakeRabbit;
   s3: FakeS3;
   oneSignal: FakeOneSignal;
-  medusa: MedusaStub;
+  planApi: PlanServiceStub;
   faults: Faults;
   scheduler: Scheduler;
   subscriptionService: SubscriptionService;
@@ -239,7 +250,7 @@ export interface Harness {
  * Boots the *real* controllers, AuthMiddleware wiring, services, repositories
  * and exception filter. Only the leaf infrastructure is replaced: the Mongo
  * driver (MemoryMongoRepository), Redis, RabbitMQ, S3, OneSignal and the
- * outbound Medusa `fetch`. No test ever touches a real network resource.
+ * outbound plan service `fetch`. No test ever touches a real network resource.
  */
 export async function createHarness(): Promise<Harness> {
   Logger.overrideLogger(false);
@@ -279,9 +290,9 @@ export async function createHarness(): Promise<Harness> {
   const rabbit = new FakeRabbit(faults);
   const s3 = new FakeS3(faults);
   const oneSignal = new FakeOneSignal();
-  const medusa = new MedusaStub();
+  const planApi = new PlanServiceStub();
 
-  jest.spyOn(globalThis, 'fetch').mockImplementation(medusa.fetch as never);
+  jest.spyOn(globalThis, 'fetch').mockImplementation(planApi.fetch as never);
 
   // The REAL repositories run on top of the in-memory Mongo stand-in.
   const as = <T>(value: unknown): T => value as T;
@@ -361,7 +372,7 @@ export async function createHarness(): Promise<Harness> {
     rabbit,
     s3,
     oneSignal,
-    medusa,
+    planApi,
     faults,
     scheduler,
     subscriptionService: moduleRef.get(SubscriptionService),
@@ -372,7 +383,7 @@ export async function createHarness(): Promise<Harness> {
       rabbit.reset();
       s3.reset();
       oneSignal.reset();
-      medusa.reset();
+      planApi.reset();
       faults.reset();
       scheduler.reseed(seed);
       scheduler.maxHops = maxHops;
