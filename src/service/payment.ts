@@ -6,6 +6,7 @@ import {
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 
 // into the payment service. Removed the separate PaymentApprovalCheckerService
@@ -29,12 +30,14 @@ import { S3Service, UploadableFile } from '../utils/s3Utils';
 import { validateReceipt } from '../utils/receiptValidation';
 import { TransactionService } from './transaction';
 import { RabbitMQService } from '../utils/rabbitmqUtils';
+import { PlanService } from './plan';
 
 export interface CreatePaymentRecordInput {
   subscriptionId: string;
   userId: string;
   amount: number;
   currency: string;
+  transactionHash?: string;
   receiptUrl?: string;
   receiptKey?: string;
   approvalDeadline?: Date;
@@ -70,6 +73,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     private readonly redisService: RedisService,
     private readonly s3Service: S3Service,
     private readonly rabbitMQService: RabbitMQService,
+    @Optional() private readonly planService?: PlanService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -135,6 +139,13 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
       subscription.transactionId,
     );
 
+    const hasReceipt = Boolean(
+      receipt || input.receiptUrl || input.receiptKey || input.transactionHash,
+    );
+    if (!hasReceipt) {
+      throw new BadRequestException('A receipt is required to confirm payment');
+    }
+
     // Content is checked before any side effect. The declared type/filename are
     // ignored (phones send application/octet-stream, image/jpg, ...); the file
     // is stored under the type and extension detected from its bytes.
@@ -143,22 +154,18 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     // Atomic claim FIRST (DRAFT -> PENDING). Of several concurrent submissions
     // for the same subscription exactly one goes on to upload, pay and publish;
     // the others are refused before any side effect.
-    let claimed: SubscriptionDto | undefined;
-    if (receipt) {
-      claimed = await this.subscriptionRepository.transitionSubscriptionStatus(
+    const claimed =
+      await this.subscriptionRepository.transitionSubscriptionStatus(
         subscription,
         { status: 'PENDING', state: 'PAYMENT_PENDING_APPROVAL' },
       );
-      if (!claimed) {
-        throw new BadRequestException(
-          'Payment can only be submitted for a draft subscription',
-        );
-      }
+    if (!claimed) {
+      throw new BadRequestException(
+        'Payment can only be submitted for a draft subscription',
+      );
     }
 
     try {
-      // Only a server-side upload counts as a receipt. A client-supplied
-      // receiptUrl / receiptKey is never trusted.
       const uploadedReceipt =
         receipt && validatedReceipt
           ? await this.s3Service.uploadPaymentReceipt({
@@ -168,60 +175,49 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
             })
           : undefined;
 
-      const receiptUrl = uploadedReceipt?.receiptUrl;
-      const receiptKey = uploadedReceipt?.receiptKey;
-
-      const paymentStatus: PaymentTransactionDto['status'] = claimed
-        ? 'PENDING'
-        : 'DRAFT';
-      const billingState = claimed ? 'PAYMENT_SUBMITTED' : 'CREATED';
-      const approvalDeadline = claimed
-        ? new Date(Date.now() + APPROVAL_TIMEOUT_MS)
-        : undefined;
+      const receiptUrl = uploadedReceipt?.receiptUrl ?? input.receiptUrl;
+      const receiptKey = uploadedReceipt?.receiptKey ?? input.receiptKey;
+      const transactionHash = input.transactionHash;
+      const approvalDeadline = new Date(Date.now() + APPROVAL_TIMEOUT_MS);
 
       const payment = await this.createPayment({
         subscriptionId: subscription.id,
         userId: subscription.userId,
         amount: transaction.amount,
         currency: transaction.currency,
+        transactionHash,
         receiptUrl,
         receiptKey,
         approvalDeadline,
-        status: paymentStatus,
-        billingState,
+        status: 'PENDING',
+        billingState: 'PAYMENT_SUBMITTED',
         paidAt: new Date(),
       });
 
-      if (approvalDeadline) {
-        this.publishPaymentApprovalRequested(payment, approvalDeadline);
-      }
+      this.publishPaymentApprovalRequested(payment, approvalDeadline);
 
-      if (claimed) {
-        await this.transactionService.updateTransactionStatus(
-          subscription.transactionId,
-          'PENDING',
-        );
+      await this.transactionService.updateTransactionStatus(
+        subscription.transactionId,
+        'PENDING',
+      );
 
-        // Advance billing state now that the approval deadline is set
-        await this.paymentRepository.updateBillingState(
-          payment.id,
-          'PENDING_APPROVAL',
-        );
+      // Advance billing state now that the approval deadline is set
+      await this.paymentRepository.updateBillingState(
+        payment.id,
+        'PENDING_APPROVAL',
+      );
 
-        this.publishSubscriptionPendingApproval(claimed, payment);
-      }
+      this.publishSubscriptionPendingApproval(claimed, payment);
 
-      return { subscription: claimed ?? subscription, payment };
+      return { subscription: claimed, payment };
     } catch (error) {
-      if (claimed) {
-        // Undo the claim so the user can submit again; best effort.
-        await this.subscriptionRepository
-          .transitionSubscriptionStatus(claimed, {
-            status: 'DRAFT',
-            state: 'CREATED',
-          })
-          .catch(() => undefined);
-      }
+      // Undo the claim so the user can submit again; best effort.
+      await this.subscriptionRepository
+        .transitionSubscriptionStatus(claimed, {
+          status: 'DRAFT',
+          state: 'CREATED',
+        })
+        .catch(() => undefined);
       throw error;
     } finally {
       await this.invalidateCache(subscription.id);
@@ -249,6 +245,31 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
 
     if (payment.userId !== user.id) {
       throw new ForbiddenException('Payment belongs to another user');
+    }
+
+    if (this.planService && payment.subscriptionId) {
+      const subscription =
+        await this.subscriptionRepository.findSubscriptionById(
+          payment.subscriptionId,
+        );
+      if (subscription?.planId) {
+        try {
+          const plan = await this.planService.getPlan(
+            subscription.planId,
+            user,
+          );
+          return {
+            ...payment,
+            planName: plan.name,
+            tier: plan.tier,
+            tokenCredit: plan.tokenCredit,
+            qrImage: plan.qrImage,
+            deepLink: plan.deepLink,
+          };
+        } catch {
+          return payment;
+        }
+      }
     }
 
     return payment;

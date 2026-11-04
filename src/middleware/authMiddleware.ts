@@ -67,6 +67,14 @@ export class AdminAuthMiddleware implements NestMiddleware {
   }
 }
 
+function isCreateDraftSubscription(req: Request): boolean {
+  if (req.method?.toUpperCase() !== 'POST') {
+    return false;
+  }
+  const routePath = `${req.baseUrl ?? ''}${req.path ?? ''}`.replace(/\/+$/, '');
+  return routePath === '/subscriptions';
+}
+
 @Injectable()
 export class AuthMiddleware implements NestMiddleware {
   private readonly logger = new Logger(AuthMiddleware.name);
@@ -75,7 +83,9 @@ export class AuthMiddleware implements NestMiddleware {
 
   use(req: Request, res: Response, next: NextFunction): void {
     try {
-      req.currentUser = this.tokenSdk.resolveCurrentUser(req);
+      req.currentUser = this.tokenSdk.resolveCurrentUser(req, {
+        requireProfileVerify: !isCreateDraftSubscription(req),
+      });
       next();
     } catch (err) {
       const isHttpException = err instanceof HttpException;

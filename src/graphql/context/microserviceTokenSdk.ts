@@ -24,8 +24,11 @@ const EXPECTED_SERVICE_CODE = process.env.SERVICE_CODE;
  */
 @Injectable()
 export class MicroserviceTokenSdk {
-  resolveCurrentUser(req: Request): CurrentUserDto {
-    const user = this.verifiedClaims(req);
+  resolveCurrentUser(
+    req: Request,
+    options: { requireProfileVerify?: boolean } = {},
+  ): CurrentUserDto {
+    const user = this.verifiedClaims(req, options.requireProfileVerify ?? true);
 
     return {
       id: user.uuid,
@@ -52,7 +55,10 @@ export class MicroserviceTokenSdk {
     return user.uuid;
   }
 
-  private verifiedClaims(req: Request): VerifiedClaims {
+  private verifiedClaims(
+    req: Request,
+    requireProfileVerify = true,
+  ): VerifiedClaims {
     const { userContext, serviceCode } = buildAppHeaderContext(req);
     const user = userContext?.user;
 
@@ -86,7 +92,7 @@ export class MicroserviceTokenSdk {
       throw new UnauthorizedException('Access token is no longer valid');
     }
 
-    if (!user.otpVerify || !user.profileVerify) {
+    if (!user.otpVerify || (requireProfileVerify && !user.profileVerify)) {
       throw new ForbiddenException('User profile is not fully verified');
     }
 

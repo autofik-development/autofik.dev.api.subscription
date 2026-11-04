@@ -3,10 +3,12 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ObjectId } from 'mongodb';
 import { CurrentUserDto, TransactionDto } from '../dto';
 import { TransactionRepository } from '../repository/transaction';
+import { PlanService } from './plan';
 
 export interface CreateTransactionInput {
   subscriptionId: string;
@@ -27,7 +29,10 @@ export interface CreateSubscriptionTransactionInput {
 
 @Injectable()
 export class TransactionService {
-  constructor(private readonly transactionRepository: TransactionRepository) {}
+  constructor(
+    private readonly transactionRepository: TransactionRepository,
+    @Optional() private readonly planService?: PlanService,
+  ) {}
 
   async createTransaction(
     input: CreateTransactionInput,
@@ -66,6 +71,22 @@ export class TransactionService {
     const transaction = await this.getTransaction(transactionId);
     if (transaction.userId !== user.id) {
       throw new ForbiddenException('Transaction belongs to another user');
+    }
+
+    if (this.planService && transaction.planId) {
+      try {
+        const plan = await this.planService.getPlan(transaction.planId, user);
+        return {
+          ...transaction,
+          planName: plan.name,
+          tier: plan.tier,
+          tokenCredit: plan.tokenCredit,
+          qrImage: plan.qrImage,
+          deepLink: plan.deepLink,
+        };
+      } catch {
+        return transaction;
+      }
     }
 
     return transaction;

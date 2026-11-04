@@ -4,8 +4,12 @@ import fc from 'fast-check';
 import { ObjectId } from 'mongodb';
 import { AppModule } from '../../../src/app.module';
 import { PaymentController } from '../../../src/controller/payment';
-import { AdminSubscriptionController, SubscriptionController } from '../../../src/controller/subscription';
-import { AdminAuthMiddleware, AuthMiddleware } from '../../../src/middleware/authMiddleware';
+import {
+  AdminSubscriptionController,
+  SubscriptionController,
+} from '../../../src/controller/subscription';
+import { AdminTokenMiddleware } from '../../../src/middleware/adminTokenMiddleware';
+import { AuthMiddleware } from '../../../src/middleware/authMiddleware';
 import { TransactionController } from '../../../src/controller/transaction';
 import { idArb, stringArb } from '../support/arbitraries';
 import { FUZZ, fcParams, scaled } from '../support/config';
@@ -33,12 +37,12 @@ describe('wiring parity: the fuzz harness mirrors the real AppModule [integratio
     }
   });
 
-  it('applies AuthMiddleware to the user/payment/transaction controllers and AdminAuthMiddleware to the admin one', () => {
+  it('applies AuthMiddleware to the user/payment/transaction controllers and AdminTokenMiddleware to the admin one', () => {
     const forRoutes = jest.fn();
     const apply = jest.fn().mockReturnValue({ forRoutes });
     new AppModule().configure({ apply } as unknown as MiddlewareConsumer);
     expect(apply).toHaveBeenCalledWith(AuthMiddleware);
-    expect(apply).toHaveBeenCalledWith(AdminAuthMiddleware);
+    expect(apply).toHaveBeenCalledWith(AdminTokenMiddleware);
     expect(forRoutes).toHaveBeenCalledWith(
       SubscriptionController,
       PaymentController,
@@ -111,19 +115,47 @@ describe('Mongo query semantics under hostile input [integration fuzz]', () => {
       fc.asyncProperty(idArb, stringArb(), async (id, text) => {
         whereLog.length = 0;
         h.reset(FUZZ.seed, 0);
-        const created = await h.http().post('/subscriptions').set(user).send({ planId: 'plan_mech_pro' });
+        const created = await h
+          .http()
+          .post('/subscriptions')
+          .set(user)
+          .send({ planId: 'plan_mech_pro' });
         const enc = encodeURIComponent(id);
         await Promise.all([
           h.http().get(`/admin/subscriptions/${enc}`).set(adminHeaders),
-          h.http().get(`/admin/subscriptions?status=${encodeURIComponent(text)}`).set(adminHeaders),
+          h
+            .http()
+            .get(`/admin/subscriptions?status=${encodeURIComponent(text)}`)
+            .set(adminHeaders),
           h.http().get(`/transactions/${enc}`),
           h.http().get(`/subscriptions/payments/${enc}`).set(user),
-          h.http().patch(`/subscriptions/${enc}/plan`).set(user).send({ planId: text }),
-          h.http().post(`/subscriptions/${enc}/payment`).set(user).field('receiptKey', text),
-          h.http().post(`/admin/subscriptions/${enc}/approve`).set(adminHeaders).send({ adminId: text }),
-          h.http().post(`/admin/subscriptions/${enc}/reject`).set(adminHeaders).send({ reason: 'INVALID_RECEIPT', adminId: text }),
+          h
+            .http()
+            .patch(`/subscriptions/${enc}/plan`)
+            .set(user)
+            .send({ planId: text }),
+          h
+            .http()
+            .post(`/subscriptions/${enc}/payment`)
+            .set(user)
+            .field('receiptKey', text),
+          h
+            .http()
+            .post(`/admin/subscriptions/${enc}/approve`)
+            .set(adminHeaders)
+            .send({ adminId: text }),
+          h
+            .http()
+            .post(`/admin/subscriptions/${enc}/reject`)
+            .set(adminHeaders)
+            .send({ reason: 'INVALID_RECEIPT', adminId: text }),
           h.http().get('/subscriptions/me').set(user),
-          h.rabbit.deliver(BILLING_QUEUE, { eventType: 'subscription.expired', eventId: text, subscriptionId: id, userId: text }),
+          h.rabbit.deliver(BILLING_QUEUE, {
+            eventType: 'subscription.expired',
+            eventId: text,
+            subscriptionId: id,
+            userId: text,
+          }),
         ]);
         expect(created.status).toBe(201);
         expect(operatorConditions()).toEqual([]);
@@ -135,49 +167,95 @@ describe('Mongo query semantics under hostile input [integration fuzz]', () => {
 
   it('Mongo-operator-looking STRINGS are stored and matched literally', async () => {
     for (const planId of ['$ne', '$gt', '{"$ne":null}', '$where', '$regex']) {
-      h.medusa.plans = [{ id: planId, key: planId, role: 'MECHANIC', tier: 'pro', price: 5, currency_code: 'usd' }];
+      h.planApi.plans = [
+        {
+          id: planId,
+          key: planId,
+          role: 'MECHANIC',
+          tier: 'pro',
+          price: 5,
+          currency_code: 'usd',
+        },
+      ];
       h.redis.reset();
-      const res = await h.http().post('/subscriptions').set(user).send({ planId });
+      const res = await h
+        .http()
+        .post('/subscriptions')
+        .set(user)
+        .send({ planId });
       expect([res.status, res.body?.data?.planId]).toEqual([201, planId]);
     }
-    const all = await h.http().get('/admin/subscriptions?status=%24ne').set(adminHeaders);
+    const all = await h
+      .http()
+      .get('/admin/subscriptions?status=%24ne')
+      .set(adminHeaders);
     expect(all.status).toBe(200);
     expect(all.body.data).toEqual([]); // "$ne" is a status string, not an operator
   });
 
-  it('GET /subscriptions/me returns only the caller\'s newest subscription however many others exist', async () => {
+  it("GET /subscriptions/me returns only the caller's newest subscription however many others exist", async () => {
     await fc.assert(
-      fc.asyncProperty(fc.array(fc.constantFrom('A', 'B'), { minLength: 1, maxLength: 8 }), async (owners) => {
-        h.reset(FUZZ.seed, 0);
-        const created: Record<string, string[]> = { A: [], B: [] };
-        for (const o of owners) {
-          const who = o === 'A' ? USERS.mechanicA : USERS.mechanicB;
-          const r = await h.http().post('/subscriptions').set(authHeaders(who)).send({ planId: 'plan_mech_pro' });
-          created[o].push(r.body.data.id);
-        }
-        for (const o of ['A', 'B'] as const) {
-          const who = o === 'A' ? USERS.mechanicA : USERS.mechanicB;
-          const res = await h.http().get('/subscriptions/me').set(authHeaders(who));
-          if (created[o].length === 0) {
-            expect(res.status).toBe(404);
-          } else {
-            expect(res.body.data.id).toBe(created[o].at(-1));
-            expect(res.body.data.userId).toBe(who.uuid);
+      fc.asyncProperty(
+        fc.array(fc.constantFrom('A', 'B'), { minLength: 1, maxLength: 8 }),
+        async (owners) => {
+          h.reset(FUZZ.seed, 0);
+          const created: Record<string, string[]> = { A: [], B: [] };
+          for (const o of owners) {
+            const who = o === 'A' ? USERS.mechanicA : USERS.mechanicB;
+            const r = await h
+              .http()
+              .post('/subscriptions')
+              .set(authHeaders(who))
+              .send({ planId: 'plan_mech_pro' });
+            created[o].push(r.body.data.id);
           }
-        }
-      }),
+          for (const o of ['A', 'B'] as const) {
+            const who = o === 'A' ? USERS.mechanicA : USERS.mechanicB;
+            const res = await h
+              .http()
+              .get('/subscriptions/me')
+              .set(authHeaders(who));
+            if (created[o].length === 0) {
+              expect(res.status).toBe(404);
+            } else {
+              expect(res.body.data.id).toBe(created[o].at(-1));
+              expect(res.body.data.userId).toBe(who.uuid);
+            }
+          }
+        },
+      ),
       fcParams({ numRuns: scaled(40) }),
     );
   });
 
   it('admin listing by status filters exactly and is newest-first', async () => {
     for (let i = 0; i < 4; i += 1) {
-      await h.http().post('/subscriptions').set(user).send({ planId: 'plan_mech_pro' });
+      await h
+        .http()
+        .post('/subscriptions')
+        .set(user)
+        .send({ planId: 'plan_mech_pro' });
     }
-    const res = await h.http().get('/admin/subscriptions?status=DRAFT').set(adminHeaders);
-    const times = (res.body.data as Array<{ createdAt: string }>).map((s) => Date.parse(s.createdAt));
+    const res = await h
+      .http()
+      .get('/admin/subscriptions?status=DRAFT')
+      .set(adminHeaders);
+    const times = (res.body.data as Array<{ createdAt: string }>).map((s) =>
+      Date.parse(s.createdAt),
+    );
     expect(times).toEqual([...times].sort((a, b) => b - a));
-    expect((res.body.data as Array<{ status: string }>).every((s) => s.status === 'DRAFT')).toBe(true);
-    expect((await h.http().get('/admin/subscriptions?status=ACTIVE').set(adminHeaders)).body.data).toEqual([]);
+    expect(
+      (res.body.data as Array<{ status: string }>).every(
+        (s) => s.status === 'DRAFT',
+      ),
+    ).toBe(true);
+    expect(
+      (
+        await h
+          .http()
+          .get('/admin/subscriptions?status=ACTIVE')
+          .set(adminHeaders)
+      ).body.data,
+    ).toEqual([]);
   });
 });

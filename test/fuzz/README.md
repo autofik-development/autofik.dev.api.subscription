@@ -6,7 +6,7 @@ Everything lives in [`test/fuzz/`](.). Production code was changed only to fix t
 (see [Defects found and fixed](#defects-found-and-fixed)).
 
 - **213 tests in 10 suites**, about 10 s at the default 60 runs/property, about 20 s at 600.
-- Needs **no infrastructure**: no MongoDB, Redis, RabbitMQ, S3, OneSignal or Medusa. It never touches the network.
+- Needs **no infrastructure**: no MongoDB, Redis, RabbitMQ, S3, OneSignal or the plan service. It never touches the network.
 - The 23 defects it found are **all fixed**; their `[B-xx]` tests stay as permanent regression tests.
 
 ## Quick start
@@ -62,14 +62,14 @@ test/fuzz/
   subscription/idempotency  1, 2, 10, 100 repeats
   billing/events          RabbitMQ billing-event consumer fuzzing
   concurrency/race        seeded-interleaving race fuzzing
-  integrations/failures   Medusa / Redis / Mongo / RabbitMQ / S3 fault injection
+  integrations/failures   plan service / Redis / Mongo / RabbitMQ / S3 fault injection
   integrations/clients    real RabbitMQService + OneSignalService over mocked SDKs
   storage/receipt         S3 key generation + multipart upload fuzzing
   persistence/queries     Mongo query semantics + AppModule wiring parity
 ```
 
 **Real code, fake leaves.** The harness imports the production controllers, `AuthMiddleware` wiring, services, repositories,
-`GlobalExceptionFilter` and `MedusaPlanService`, and replaces only the I/O leaves:
+`GlobalExceptionFilter` and `PlanService`, and replaces only the I/O leaves:
 
 | Replaced | By | Fidelity notes |
 |---|---|---|
@@ -78,7 +78,7 @@ test/fuzz/
 | `RabbitMQService` | `FakeRabbit` | JSON round trip on publish; the real consume/ack/nack logic is tested separately over a mocked `amqplib`. |
 | `S3Service` | `FakeS3` | The real `S3Service` is tested over a mocked AWS client. |
 | `OneSignalService` | `FakeOneSignal` | The real class is tested over a mocked SDK. |
-| `fetch` to Medusa | `MedusaStub` | Supports timeout, 4xx/5xx, malformed JSON, arbitrary catalogues. |
+| `fetch` to the plan service | `PlanServiceStub` | Supports timeout, 4xx/5xx, malformed JSON, arbitrary catalogues. |
 
 **Why the HTTP layer is real.** Requests go over a real loopback socket (one listener, keep-alive agent), so routing, body parsing,
 multer, middleware order and the exception filter are all exercised. `support/harness.ts` keeps the module wiring in sync with
@@ -109,22 +109,22 @@ loopback HTTP the second request would only arrive in a later event-loop turn, a
 | Concurrency | approve∥reject, approve∥approve, submit∥submit, reject∥reject, approve∥expired, plan change∥submit, N independent | thousands of seeded interleavings | One winner; payment, transaction and subscription agree |
 | Persistence | ids, status filter, bodies, event ids | hostile strings through every endpoint + consumer | Nothing reaches Mongo as an operator; filters exact; ordering newest-first |
 | Storage | S3 key + multipart upload | hostile filenames, MIME types, bytes, field names, duplicate files | Key confined to `payment-receipts/<date>/<uuid>`; no 5xx |
-| Integrations | Medusa (9 modes + malformed catalogues), Redis (down, corrupt, wrong-shape, set failure), Mongo/RabbitMQ/S3 single-fault | every op × every fault point × calls 1..8 | Clean error envelope; structural invariants hold; retry converges |
+| Integrations | Plan service (9 modes + malformed catalogues), Redis (down, corrupt, wrong-shape, set failure), Mongo/RabbitMQ/S3 single-fault | every op × every fault point × calls 1..8 | Clean error envelope; structural invariants hold; retry converges |
 | Clients | real `RabbitMQService`, `OneSignalService` | arbitrary bodies / SDK outcomes | Exactly one ack or nack; push failure never throws |
 
 ### Endpoint inventory (derived from the controllers)
 
 | Route | Auth | Body / input | State impact | Dependencies |
 |---|---|---|---|---|
-| `GET /plans`, `GET /plans/:planId` | none | `x-user-role`, `x-publishable-api-key` | none | Medusa, Redis |
-| `POST /subscriptions` | gateway | `{planId}` | none → DRAFT (+ transaction) | Medusa, Mongo, Redis |
-| `PATCH /subscriptions/:id/plan` | gateway, owner | `{planId}` | DRAFT → DRAFT | Medusa, Mongo, Redis |
-| `GET /subscriptions/me` | gateway | – | none | Mongo, Medusa |
+| `GET /plans`, `GET /plans/:planId` | none | `x-user-role` | none | plan service (super admin), Redis |
+| `POST /subscriptions` | gateway | `{planId}` | none → DRAFT (+ transaction) | plan service, Mongo, Redis |
+| `PATCH /subscriptions/:id/plan` | gateway, owner | `{planId}` | DRAFT → DRAFT | plan service, Mongo, Redis |
+| `GET /subscriptions/me` | gateway | – | none | Mongo, plan service |
 | `POST /subscriptions/:id/payment` | gateway, owner | multipart `receipt` (JPEG/PNG/WebP/HEIC/PDF, ≤ 15 MB) | DRAFT → PENDING (with receipt) | S3, Mongo, RabbitMQ |
 | `GET /subscriptions/payments/:id` | gateway, owner | – | none | Mongo |
-| `GET /admin/subscriptions[?status]`, `GET /admin/subscriptions/:id` | gateway, **ADMIN** role | – | none | Mongo, Medusa |
-| `POST /admin/subscriptions/:id/approve` | gateway, **ADMIN** role | – (admin id = verified uuid) | PENDING → ACTIVE | Mongo, Redis, RabbitMQ, OneSignal |
-| `POST /admin/subscriptions/:id/reject` | gateway, **ADMIN** role | `{reason}` | PENDING → REJECTED | same |
+| `GET /admin/subscriptions[?status]`, `GET /admin/subscriptions/:id` | `microservice_admin_token` | – | none | Mongo, plan service |
+| `POST /admin/subscriptions/:id/approve` | `microservice_admin_token` | – (admin id = verified uuid) | PENDING → ACTIVE | Mongo, Redis, RabbitMQ, OneSignal |
+| `POST /admin/subscriptions/:id/reject` | `microservice_admin_token` | `{reason}` | PENDING → REJECTED | same |
 | `GET /transactions/:id` | gateway, owner | – | none | Mongo |
 | `GET /health` | none | – | none | – |
 
@@ -224,7 +224,7 @@ written against the broken code, where they failed for exactly the stated reason
 | B-01 | A non-string `TokenStatus`/`role` in `user-context` threw a `TypeError` → **500** from `AuthMiddleware`. | `MicroserviceTokenSdk` type-checks every claim; wrong types are 401/403. | `auth/identity` |
 | B-02 | A non-string `uuid` (incl. a Mongo operator object) became the caller id; `GET /subscriptions/me` returned **another user's subscription**. | `uuid` must be a non-empty string. | `auth/identity` (incl. the end-to-end exploit) |
 | B-03 | `GET /transactions/:id` had no auth and no ownership check. | Behind `AuthMiddleware`; `getOwnedTransaction` returns 403 for another user's transaction. | `auth/identity` |
-| B-04 | All `/admin/*` routes were unauthenticated; `adminId` came from the body. | New `AdminAuthMiddleware`: verified gateway identity **with role ADMIN**; the admin id is the verified uuid. | `auth/identity`, every admin call in the suite |
+| B-04 | All `/admin/*` routes were unauthenticated; `adminId` came from the body. | `AdminTokenMiddleware` on `AdminSubscriptionController`: the caller must send `microservice_admin_token` equal to `MICROSERVICE_ADMIN_TOKEN` (the gateway's shared admin secret); unset = 401 for everyone. Admin calls carry no user-context, so there is no admin uuid. | `auth/identity`, every admin call in the suite |
 | B-05 | An over-limit body returned **500** instead of 413. | `GlobalExceptionFilter` honours the 4xx status of non-`HttpException` errors (safe message only). | `http/inputs` |
 | B-06 | No input validation: missing body, wrong content-type, non-string `planId`, hostile `adminId.toString` → **500**. | `planId` is validated as a string (service + plan lookup); the admin id no longer comes from the body. | `http/inputs` |
 | B-07 | A non-string `adminId` was persisted as `approvedBy`. | Body `adminId` removed (see B-04). | `http/inputs` |
@@ -238,8 +238,8 @@ written against the broken code, where they failed for exactly the stated reason
 | B-15 | `approve ∥ reject`: both returned 201 and the writes interleaved (subscription REJECTED while payment SUCCESS, or the reverse). | Atomic compare-and-set on the status (`transitionSubscriptionStatus`) **before** any side effect; the loser gets 400. | `concurrency/race` |
 | B-16 | `approve ∥ approve`: two events, two pushes. | Same atomic claim. | `concurrency/race` |
 | B-17 | `submit ∥ submit`: two payments, two uploads, two events. | DRAFT → PENDING is claimed atomically before upload/payment; rolled back if a later step fails. | `concurrency/race` |
-| B-18 | A malformed Medusa catalogue (`null`, `null` entry, numeric `currency_code`) → **500** on every plan flow. | Each entry is validated; unusable entries are skipped with a warning. | `integrations/failures` |
-| B-19 | A bad Medusa price (`"abc"`, negative, `"1e999"`, object) became the transaction amount. | The price must be a finite number ≥ 0, otherwise the plan is skipped. | `integrations/failures` |
+| B-18 | A malformed plan catalogue (`null`, `null` entry, numeric `currency_code`) → **500** on every plan flow. | Each entry is validated; unusable entries are skipped with a warning. | `integrations/failures` |
+| B-19 | A bad plan price (`"abc"`, negative, `"1e999"`, object) became the transaction amount. | The price must be a finite number ≥ 0, otherwise the plan is skipped. | `integrations/failures` |
 | B-20 | Dual write: a failed cache delete or broker publish after the commit gave a 500 with the change committed, the event lost, and a stale copy allowing a second approval. | Cache invalidation is best-effort; a decision that cannot be completed (e.g. broker down) is **rolled back** (subscription, payment, transaction → PENDING) so the 500 is true and a retry succeeds with exactly one event. | `integrations/failures` |
 | B-21 | The S3 key copied the client's filename extension (`?`, `#`, spaces, 300 chars); the URL was not encoded. | Only `.[a-z0-9]{1,8}` survives; the URL path is encoded. | `storage/receipt` |
 | B-22 | No receipt validation (0-byte, HTML/PHP as jpg, exe MIME, corrupt PDF, no size limit). | Content check by magic bytes (`validateReceipt`): JPEG, PNG, WebP, HEIC/HEIF (brand-checked, so MP4/MOV video is refused), PDF (needs `%PDF-` and `%%EOF`) + 15 MB limit (multer `limits`, 413 before buffering). The declared MIME type and filename are **ignored** on purpose: phones send `application/octet-stream`, `image/jpg`, or a HEIC labelled JPEG, and the file is stored under the type and extension detected from its bytes. | `storage/receipt`, `storage/receipt-phone` |
@@ -270,7 +270,7 @@ written against the broken code, where they failed for exactly the stated reason
 | **Not currently testable** | **Pagination, sorting and filtering parameters** other than `?status=`: they do not exist. |
 | **Not currently testable** | **Real broker behaviour** (redelivery, dead-letter exchange, prefetch): the real `RabbitMQService` is tested over a mocked `amqplib`. |
 | **Requires architectural change** | A transactional outbox for the crash-between-commit-and-publish window (see B-20), request validation via DTO classes instead of ad-hoc checks. |
-| **Requires a decision** | B-13 as fixed assumes Billing only renews paid subscriptions; `POST /subscriptions` still has no idempotency key (retries create new drafts; characterised in `idempotency.fuzz-spec.ts`); how the gateway identifies admins (B-04 assumes role `ADMIN`). |
+| **Requires a decision** | B-13 as fixed assumes Billing only renews paid subscriptions; `POST /subscriptions` still has no idempotency key (retries create new drafts; characterised in `idempotency.fuzz-spec.ts`); admin calls are identified by the shared `microservice_admin_token`, not a user (B-04), so `approvedBy` has no admin uuid. |
 | **Environment** | `npm test`, `nest build` and `eslint` are broken under TypeScript 7 (ts-jest, Nest CLI and typescript-eslint need the TS 6 JavaScript API), and strict `npm ci`/`npm install` fail with ERESOLVE. All pre-existing; the fuzz suite works around them (`@swc/jest`, `tsc` type-check, `--legacy-peer-deps`). |
 
 ## Adding tests

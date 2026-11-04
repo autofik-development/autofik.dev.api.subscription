@@ -28,7 +28,7 @@ export const HOSTILE_STRINGS: string[] = [
   "'; DROP TABLE subscriptions; --",
   '${7*7}',
   '{{planId}}',
-  '{{medusaPlanId}}',
+  '{{planId}}',
   '%00',
   '\u0000',
   'a\u0000b',
@@ -58,7 +58,9 @@ export const HOSTILE_STRINGS: string[] = [
   '0x10',
 ];
 
-export const stringArb = (maxLength = FUZZ.maxStringLength): fc.Arbitrary<string> =>
+export const stringArb = (
+  maxLength = FUZZ.maxStringLength,
+): fc.Arbitrary<string> =>
   fc.oneof(
     { weight: 4, arbitrary: fc.constantFrom(...HOSTILE_STRINGS) },
     { weight: 3, arbitrary: fc.string({ maxLength }) },
@@ -90,9 +92,17 @@ const headerChar = fc.oneof(
   fc.constant('\t'),
 );
 export const headerSafeStringArb: fc.Arbitrary<string> = fc.oneof(
-  { weight: 3, arbitrary: fc.constantFrom(...HOSTILE_STRINGS.filter((s) => /^[\t\x20-\x7e\x80-\xff]*$/.test(s))) },
+  {
+    weight: 3,
+    arbitrary: fc.constantFrom(
+      ...HOSTILE_STRINGS.filter((s) => /^[\t\x20-\x7e\x80-\xff]*$/.test(s)),
+    ),
+  },
   { weight: 4, arbitrary: fc.string({ unit: headerChar, maxLength: 200 }) },
-  { weight: 1, arbitrary: fc.integer({ min: 4000, max: 9000 }).map((n) => '{'.repeat(n)) },
+  {
+    weight: 1,
+    arbitrary: fc.integer({ min: 4000, max: 9000 }).map((n) => '{'.repeat(n)),
+  },
 );
 
 export const hostileNumberArb: fc.Arbitrary<unknown> = fc.constantFrom(
@@ -142,7 +152,10 @@ export const rawJsonBodyArb: fc.Arbitrary<string> = fc.oneof(
   { weight: 4, arbitrary: jsonArb.map((v) => JSON.stringify(v) ?? 'null') },
   { weight: 2, arbitrary: fc.constantFrom(...POLLUTION_TEXT) },
   { weight: 2, arbitrary: stringArb(120) }, // not JSON at all
-  { weight: 1, arbitrary: fc.constantFrom('', ' ', 'null', '[]', '""', '0', '{') },
+  {
+    weight: 1,
+    arbitrary: fc.constantFrom('', ' ', 'null', '[]', '""', '0', '{'),
+  },
 );
 
 /** Object bodies whose *values* are hostile but whose *keys* are the real ones. */
@@ -151,9 +164,15 @@ export const bodyWithKeys = (
   valueArb: fc.Arbitrary<unknown>,
 ): fc.Arbitrary<Record<string, unknown>> =>
   fc
-    .array(fc.tuple(fc.constantFrom(...keys, 'extra', '__proto__', 'constructor'), valueArb), {
-      maxLength: keys.length + 2,
-    })
+    .array(
+      fc.tuple(
+        fc.constantFrom(...keys, 'extra', '__proto__', 'constructor'),
+        valueArb,
+      ),
+      {
+        maxLength: keys.length + 2,
+      },
+    )
     .map((pairs) => {
       const body: Record<string, unknown> = {};
       for (const [key, value] of pairs) {
@@ -225,17 +244,35 @@ export const mimeArb: fc.Arbitrary<string> = fc.oneof(
       '',
     ),
   },
-  { weight: 1, arbitrary: fc.string({ maxLength: 40 }).map((s) => s.replace(/[^\x21-\x7e]/g, 'x')) },
+  {
+    weight: 1,
+    arbitrary: fc
+      .string({ maxLength: 40 })
+      .map((s) => s.replace(/[^\x21-\x7e]/g, 'x')),
+  },
 );
 
 export const fileBytesArb: fc.Arbitrary<Buffer> = fc.oneof(
   { weight: 1, arbitrary: fc.constant(Buffer.alloc(0)) },
-  { weight: 2, arbitrary: fc.uint8Array({ maxLength: 512 }).map((a) => Buffer.from(a)) },
+  {
+    weight: 2,
+    arbitrary: fc.uint8Array({ maxLength: 512 }).map((a) => Buffer.from(a)),
+  },
   {
     weight: 1,
     arbitrary: fc
       .integer({ min: 1, max: Math.max(1, FUZZ.maxPayloadBytes) })
       .map((n) => Buffer.alloc(n, 0x41)),
   },
-  { weight: 1, arbitrary: fc.constantFrom('%PDF-corrupt', '\x89PNG\r\n\x1a\n', 'GIF89a', '<?php echo 1;').map((s) => Buffer.from(s, 'binary')) },
+  {
+    weight: 1,
+    arbitrary: fc
+      .constantFrom(
+        '%PDF-corrupt',
+        '\x89PNG\r\n\x1a\n',
+        'GIF89a',
+        '<?php echo 1;',
+      )
+      .map((s) => Buffer.from(s, 'binary')),
+  },
 );

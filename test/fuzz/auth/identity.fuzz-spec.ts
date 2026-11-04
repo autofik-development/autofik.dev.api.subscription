@@ -33,7 +33,10 @@ const fakeReq = (headers: Record<string, string | string[] | undefined>) =>
 /** Runs the SDK and normalises the outcome so properties can reason about it. */
 function resolve(headers: Record<string, string | string[] | undefined>) {
   try {
-    return { ok: true as const, user: sdk.resolveCurrentUser(fakeReq(headers)) };
+    return {
+      ok: true as const,
+      user: sdk.resolveCurrentUser(fakeReq(headers)),
+    };
   } catch (error) {
     return { ok: false as const, error };
   }
@@ -169,6 +172,20 @@ describe('user-context resolution (MicroserviceTokenSdk) [unit fuzz]', () => {
     );
   });
 
+  it('accepts profileVerify=false when requireProfileVerify=false (onboarding) and otpVerify=true', () => {
+    const ctx = baseContext();
+    ctx.user.profileVerify = false;
+    const user = sdk.resolveCurrentUser(
+      fakeReq({
+        'user-context': JSON.stringify(ctx),
+        'service-code': SERVICE_CODE,
+      }),
+      { requireProfileVerify: false },
+    );
+    expect(user.id).toBe(USERS.mechanicA.uuid);
+    expect(user.role).toBe('MECHANIC');
+  });
+
   describe('type-mutated identity documents', () => {
     // One field of an otherwise valid context is replaced by arbitrary JSON.
     const fields = [
@@ -223,51 +240,42 @@ describe('user-context resolution (MicroserviceTokenSdk) [unit fuzz]', () => {
     // KNOWN BUG B-01: a non-string TokenStatus / role makes the SDK throw a
     // TypeError ((x || '').toLowerCase()), which AuthMiddleware reports as a
     // 500 instead of 401/403. Flip to a plain `it` once fixed.
-    it(
-      '[B-01] any type-mutated identity fails only with a 401/403 HttpException',
-      () => {
-        fc.assert(
-          fc.property(mutated, ({ ctx }) => {
-            const outcome = outcomeOf(ctx);
-            if (!outcome.ok) {
-              expect(outcome.error).toBeInstanceOf(HttpException);
-            }
-          }),
-          fcParams({ numRuns: scaled(300) }),
-        );
-      },
-    );
+    it('[B-01] any type-mutated identity fails only with a 401/403 HttpException', () => {
+      fc.assert(
+        fc.property(mutated, ({ ctx }) => {
+          const outcome = outcomeOf(ctx);
+          if (!outcome.ok) {
+            expect(outcome.error).toBeInstanceOf(HttpException);
+          }
+        }),
+        fcParams({ numRuns: scaled(300) }),
+      );
+    });
 
-    it(
-      '[B-01] pinned: TokenStatus={} must be 401/403, not a TypeError',
-      () => {
-        const ctx = baseContext();
-        (ctx.user as Record<string, unknown>).TokenStatus = {};
-        const outcome = outcomeOf(ctx);
-        expect((outcome as { error: unknown }).error).toBeInstanceOf(
-          HttpException,
-        );
-      },
-    );
+    it('[B-01] pinned: TokenStatus={} must be 401/403, not a TypeError', () => {
+      const ctx = baseContext();
+      (ctx.user as Record<string, unknown>).TokenStatus = {};
+      const outcome = outcomeOf(ctx);
+      expect((outcome as { error: unknown }).error).toBeInstanceOf(
+        HttpException,
+      );
+    });
 
     // KNOWN BUG B-02: user.uuid is only checked for truthiness, so a number or
     // object is accepted as the caller's id.
-    it(
-      '[B-02] a resolved identity is always a non-empty string id plus a known role',
-      () => {
-        fc.assert(
-          fc.property(mutated, ({ ctx }) => {
-            const outcome = outcomeOf(ctx);
-            if (outcome.ok) {
-              expect(typeof outcome.user.id).toBe('string');
-              expect(outcome.user.id.length).toBeGreaterThan(0);
-              expect(ROLES).toContain(outcome.user.role);
-            }
-          }),
-          fcParams({ numRuns: scaled(300) }),
-        );
-      },
-    );
+    it('[B-02] a resolved identity is always a non-empty string id plus a known role', () => {
+      fc.assert(
+        fc.property(mutated, ({ ctx }) => {
+          const outcome = outcomeOf(ctx);
+          if (outcome.ok) {
+            expect(typeof outcome.user.id).toBe('string');
+            expect(outcome.user.id.length).toBeGreaterThan(0);
+            expect(ROLES).toContain(outcome.user.role);
+          }
+        }),
+        fcParams({ numRuns: scaled(300) }),
+      );
+    });
   });
 });
 
@@ -413,6 +421,56 @@ describe('identity at the HTTP boundary [integration fuzz]', () => {
     expect(h.subs.docs.size).toBe(0);
   });
 
+  it('POST /subscriptions allows otpVerify=true with profileVerify=false while other routes reject it with 403', async () => {
+    const unverifiedProfileHeaders = {
+      'service-code': SERVICE_CODE,
+      'x-publishable-api-key': 'pk_test',
+      'user-context': JSON.stringify({
+        user: {
+          uuid: USERS.mechanicA.uuid,
+          role: 'MECHANIC',
+          otpVerify: true,
+          profileVerify: false,
+          TokenStatus: 'active',
+          isLogout: false,
+        },
+      }),
+    };
+
+    const created = await h
+      .http()
+      .post('/subscriptions')
+      .set(unverifiedProfileHeaders)
+      .send({ planId: 'plan_mech_pro' });
+    expect(created.status).toBe(201);
+    expect(created.body.data.status).toBe('DRAFT');
+    expect(created.body.data.userId).toBe(USERS.mechanicA.uuid);
+
+    const subId = created.body.data.id as string;
+    const txId = created.body.data.transactionId as string;
+    for (const [method, path] of [
+      ['get', '/subscriptions/me'],
+      ['patch', `/subscriptions/${subId}/plan`],
+      ['post', `/subscriptions/${subId}/payment`],
+      ['get', `/subscriptions/payments/${SUB}`],
+      ['get', `/transactions/${txId}`],
+    ] as const) {
+      const res = await call(method, path, unverifiedProfileHeaders);
+      expect(res.status).toBe(403);
+    }
+    // The admin routes take no user-context at all: without the admin token
+    // they refuse with 401 whatever identity the caller presents.
+    for (const [method, path] of [
+      ['get', '/admin/subscriptions'],
+      ['get', `/admin/subscriptions/${subId}`],
+      ['post', `/admin/subscriptions/${subId}/approve`],
+      ['post', `/admin/subscriptions/${subId}/reject`],
+    ] as const) {
+      const res = await call(method, path, unverifiedProfileHeaders);
+      expect(res.status).toBe(401);
+    }
+  });
+
   it('hostile service-code values are rejected with 403', async () => {
     for (const code of HOSTILE_STRINGS.filter((s) =>
       /^[\t\x20-\x7e]*$/.test(s),
@@ -542,8 +600,8 @@ describe('identity at the HTTP boundary [integration fuzz]', () => {
     expect([401, 403, 404]).toContain(res.status);
   });
 
-  // KNOWN BUG B-04: admin routes have no authentication; adminId comes from
-  // the request body and defaults to a hard-coded placeholder.
+  // Was KNOWN BUG B-04 (admin routes had no authentication). They now take
+  // microservice_admin_token (AdminTokenMiddleware).
   it('[B-04] anonymous callers must not be able to approve a subscription', async () => {
     const { subId } = await createPaidSubscription();
     const res = await h
@@ -551,5 +609,45 @@ describe('identity at the HTTP boundary [integration fuzz]', () => {
       .post(`/admin/subscriptions/${subId}/approve`)
       .send({});
     expect([401, 403]).toContain(res.status);
+  });
+
+  it('admin routes refuse a wrong or missing admin token, or a customer identity, with 401 and change nothing', async () => {
+    const { subId } = await createPaidSubscription();
+    for (const headers of [
+      {},
+      { ...adminHeaders, microservice_admin_token: 'not-the-token' },
+      {
+        ...adminHeaders,
+        microservice_admin_token: `${adminHeaders.microservice_admin_token}x`,
+      },
+      authHeaders(USERS.mechanicA),
+    ]) {
+      const approve = await h
+        .http()
+        .post(`/admin/subscriptions/${subId}/approve`)
+        .set(headers)
+        .send({});
+      expect(approve.status).toBe(401);
+      const list = await h.http().get('/admin/subscriptions').set(headers);
+      expect(list.status).toBe(401);
+    }
+    const detail = await h
+      .http()
+      .get(`/admin/subscriptions/${subId}`)
+      .set(adminHeaders);
+    expect(detail.status).toBe(200);
+    const body = detail.body as { data: { subscription: { status: string } } };
+    expect(body.data.subscription.status).toBe('PENDING');
+  });
+
+  it('admin routes refuse everyone when MICROSERVICE_ADMIN_TOKEN is unset', async () => {
+    const saved = process.env.MICROSERVICE_ADMIN_TOKEN;
+    delete process.env.MICROSERVICE_ADMIN_TOKEN;
+    try {
+      const res = await h.http().get('/admin/subscriptions').set(adminHeaders);
+      expect(res.status).toBe(401);
+    } finally {
+      process.env.MICROSERVICE_ADMIN_TOKEN = saved;
+    }
   });
 });

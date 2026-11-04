@@ -17,7 +17,8 @@ import {
   snapshot,
 } from '../support/invariants';
 
-const LEAK = /TypeError|SyntaxError|injected fault|ECONN|\s+at\s+\S+\s+\(.*:\d+:\d+\)/;
+const LEAK =
+  /TypeError|SyntaxError|injected fault|ECONN|\s+at\s+\S+\s+\(.*:\d+:\d+\)/;
 
 describe('external dependency failures [integration fuzz]', () => {
   let h: Harness;
@@ -37,48 +38,113 @@ describe('external dependency failures [integration fuzz]', () => {
       .http()
       .post(`/subscriptions/${id}/payment`)
       .set(user)
-      .attach('receipt', VALID_RECEIPT, { filename: 'r.jpg', contentType: 'image/jpeg' });
-  const approve = (id: string) => h.http().post(`/admin/subscriptions/${id}/approve`).set(adminHeaders).send({});
+      .attach('receipt', VALID_RECEIPT, {
+        filename: 'r.jpg',
+        contentType: 'image/jpeg',
+      });
+  const approve = (id: string) =>
+    h
+      .http()
+      .post(`/admin/subscriptions/${id}/approve`)
+      .set(adminHeaders)
+      .send({});
   const reject = (id: string) =>
-    h.http().post(`/admin/subscriptions/${id}/reject`).set(adminHeaders).send({ reason: 'INVALID_RECEIPT' });
+    h
+      .http()
+      .post(`/admin/subscriptions/${id}/reject`)
+      .set(adminHeaders)
+      .send({ reason: 'INVALID_RECEIPT' });
 
-  /* ------------------------------------ Medusa ------------------------------------ */
+  /* --------------------------------- Plan service --------------------------------- */
 
-  describe('Medusa', () => {
+  describe('plan service (super admin)', () => {
     it.each([
       ['connection failure', { kind: 'throw' as const }, 503],
-      ['400 from Medusa', { kind: 'status' as const, status: 400, body: { message: 'bad key' } }, 400],
-      ['404 from Medusa', { kind: 'status' as const, status: 404, body: { message: 'nope' } }, 404],
-      ['401 from Medusa', { kind: 'status' as const, status: 401, body: { message: 'unauthorized' } }, 503],
-      ['429 from Medusa', { kind: 'status' as const, status: 429, body: {} }, 503],
-      ['500 from Medusa', { kind: 'status' as const, status: 500, body: { message: 'boom' } }, 503],
-      ['502 with HTML body', { kind: 'raw' as const, status: 502, text: '<html>Bad Gateway</html>' }, 503],
-      ['200 with non-JSON body', { kind: 'raw' as const, status: 200, text: '<html>oops</html>' }, 200],
-      ['200 with empty body', { kind: 'raw' as const, status: 200, text: '' }, 200],
-    ])('%s is mapped to a clean envelope (%i) and never creates state', async (_name, mode, expected) => {
-      h.medusa.mode = mode;
-      const list = await h.http().get('/plans');
-      expect(list.status).toBe(expected);
-      const created = await create();
-      expect(created.status).toBeGreaterThanOrEqual(400);
-      expect(created.status).toBeLessThan(600);
-      expect(JSON.stringify(created.body)).not.toMatch(LEAK);
-      expect(h.subs.docs.size).toBe(0);
-      expect(h.transactions.docs.size).toBe(0);
+      [
+        '400 from the plan service',
+        { kind: 'status' as const, status: 400, body: { message: 'bad key' } },
+        400,
+      ],
+      [
+        '404 from the plan service',
+        { kind: 'status' as const, status: 404, body: { message: 'nope' } },
+        404,
+      ],
+      [
+        '401 from the plan service',
+        {
+          kind: 'status' as const,
+          status: 401,
+          body: { message: 'unauthorized' },
+        },
+        503,
+      ],
+      [
+        '429 from the plan service',
+        { kind: 'status' as const, status: 429, body: {} },
+        503,
+      ],
+      [
+        '500 from the plan service',
+        { kind: 'status' as const, status: 500, body: { message: 'boom' } },
+        503,
+      ],
+      [
+        '502 with HTML body',
+        { kind: 'raw' as const, status: 502, text: '<html>Bad Gateway</html>' },
+        503,
+      ],
+      [
+        '200 with non-JSON body',
+        { kind: 'raw' as const, status: 200, text: '<html>oops</html>' },
+        200,
+      ],
+      [
+        '200 with empty body',
+        { kind: 'raw' as const, status: 200, text: '' },
+        200,
+      ],
+    ])(
+      '%s is mapped to a clean envelope (%i) and never creates state',
+      async (_name, mode, expected) => {
+        h.planApi.mode = mode;
+        const list = await h.http().get('/plans');
+        expect(list.status).toBe(expected);
+        const created = await create();
+        expect(created.status).toBeGreaterThanOrEqual(400);
+        expect(created.status).toBeLessThan(600);
+        expect(JSON.stringify(created.body)).not.toMatch(LEAK);
+        expect(h.subs.docs.size).toBe(0);
+        expect(h.transactions.docs.size).toBe(0);
+      },
+    );
+
+    it('reads plans from the super admin with X-Service-Key from env, never a client header', async () => {
+      const res = await h.http().get('/plans').set({
+        'x-publishable-api-key': 'client-supplied',
+        'X-Service-Key': 'client-supplied',
+      });
+      expect(res.status).toBe(200);
+      expect(h.planApi.requests).toEqual([
+        {
+          url: 'http://plans.fuzz.invalid/api/admin/internal/plans',
+          serviceKey: 'subscription-fuzz-plan-key',
+        },
+      ]);
     });
 
-    it('a failing Medusa is not cached: the next call after recovery succeeds', async () => {
-      h.medusa.mode = { kind: 'throw' };
+    it('a failing plan service is not cached: the next call after recovery succeeds', async () => {
+      h.planApi.mode = { kind: 'throw' };
       expect((await h.http().get('/plans')).status).toBe(503);
-      h.medusa.mode = { kind: 'ok' };
+      h.planApi.mode = { kind: 'ok' };
       expect((await h.http().get('/plans')).status).toBe(200);
     });
 
-    it('plans are served from cache: a Medusa outage after one good call does not break reads', async () => {
+    it('plans are served from cache: a plan service outage after one good call does not break reads', async () => {
       expect((await h.http().get('/plans')).status).toBe(200);
-      h.medusa.mode = { kind: 'throw' };
+      h.planApi.mode = { kind: 'throw' };
       expect((await h.http().get('/plans')).status).toBe(200);
-      expect(h.medusa.calls).toBe(1);
+      expect(h.planApi.calls).toBe(1);
     });
 
     it('plans whose string fields are hostile are normalised to valid enums and never 5xx', async () => {
@@ -95,13 +161,24 @@ describe('external dependency failures [integration fuzz]', () => {
           }),
           async (plan) => {
             h.reset(FUZZ.seed, 0);
-            h.medusa.plans = [{ ...plan, price: 10 }];
+            h.planApi.plans = [{ ...plan, price: 10 }];
             const res = await h.http().get('/plans');
             expect(res.status).toBe(200);
             for (const p of res.body.data) {
-              expect(['FREE', 'STARTER', 'STANDARD', 'PRO']).toContain(p.tier);
+              expect([
+                'Free',
+                'Starter',
+                'Standard',
+                'Pro',
+                'Active',
+                'Unlimited',
+                'Basic',
+                'Premium',
+              ]).toContain(p.tier);
               expect(['MONTHLY', 'YEARLY']).toContain(p.billingCycle);
-              expect([undefined, 'GARAGE', 'MECHANIC', 'CUSTOM']).toContain(p.userRole);
+              expect([undefined, 'GARAGE', 'MECHANIC', 'CUSTOM']).toContain(
+                p.userRole,
+              );
             }
           },
         ),
@@ -109,45 +186,62 @@ describe('external dependency failures [integration fuzz]', () => {
       );
     });
 
-    // KNOWN BUG B-18: the plan mapper trusts the *shape* of Medusa's response.
+    // KNOWN BUG B-18: the plan mapper trusts the *shape* of the plan service's response.
     // One malformed entry (null, a string, currency_code as a number) or a
     // top-level `null` body throws a TypeError, so the whole catalogue - and
     // every subscription flow that resolves a plan - answers 500 instead of 503.
-    it('[B-18] a malformed Medusa catalogue is mapped to 503/skipped, never a 500', async () => {
+    it('[B-18] a malformed plan catalogue is mapped to 503/skipped, never a 500', async () => {
       await fc.assert(
-        fc.asyncProperty(fc.array(jsonArb, { maxLength: 4 }), async (entries) => {
-          h.reset(FUZZ.seed, 0);
-          h.medusa.plans = entries;
-          const res = await h.http().get('/plans');
-          expect(res.status).toBeLessThan(500);
-        }),
+        fc.asyncProperty(
+          fc.array(jsonArb, { maxLength: 4 }),
+          async (entries) => {
+            h.reset(FUZZ.seed, 0);
+            h.planApi.plans = entries;
+            const res = await h.http().get('/plans');
+            expect(res.status).toBeLessThan(500);
+          },
+        ),
         fcParams({ numRuns: scaled(80) }),
       );
     });
 
     it('[B-18] pinned: a JSON `null` body must not be a 500', async () => {
-      h.medusa.mode = { kind: 'raw', status: 200, text: 'null' };
+      h.planApi.mode = { kind: 'raw', status: 200, text: 'null' };
       expect((await h.http().get('/plans')).status).toBeLessThan(500);
     });
 
     it('[B-18] pinned: currency_code of a non-string type must not be a 500', async () => {
-      h.medusa.plans = [{ id: 'p', role: 'MECHANIC', price: 1, currency_code: 5 }];
+      h.planApi.plans = [
+        { id: 'p', role: 'MECHANIC', price: 1, currency_code: 5 },
+      ];
       expect((await h.http().get('/plans')).status).toBeLessThan(500);
     });
 
     // KNOWN BUG B-19: price is mapped with Number(plan.price ?? 0) and never
-    // validated, so a malformed Medusa price becomes NaN / negative / Infinity
+    // validated, so a malformed plan price becomes NaN / negative / Infinity
     // and is persisted as the transaction amount the user is asked to pay.
     it.each([
       ['non-numeric string', 'abc'],
       ['negative', -50],
       ['huge exponent string', '1e999'],
       ['object', { amount: 5 }],
-    ])('[B-19] a plan price that is a %s never becomes a persisted transaction amount', async (_label, price) => {
-      h.medusa.plans = [{ id: 'bad', key: 'bad', role: 'MECHANIC', tier: 'pro', price, currency_code: 'usd' }];
-      await create('bad');
-      expect(collectViolations(h, ['core'])).toEqual([]);
-    });
+    ])(
+      '[B-19] a plan price that is a %s never becomes a persisted transaction amount',
+      async (_label, price) => {
+        h.planApi.plans = [
+          {
+            id: 'bad',
+            key: 'bad',
+            role: 'MECHANIC',
+            tier: 'pro',
+            price,
+            currency_code: 'usd',
+          },
+        ];
+        await create('bad');
+        expect(collectViolations(h, ['core'])).toEqual([]);
+      },
+    );
   });
 
   /* ------------------------------------- Redis ------------------------------------- */
@@ -156,7 +250,11 @@ describe('external dependency failures [integration fuzz]', () => {
     it('Redis down: every cached read fails cleanly (no stack leak) and nothing is half-written', async () => {
       const before = snapshot(h);
       h.faults.failAlways('redis.get');
-      for (const res of [await create(), await h.http().get('/plans'), await h.http().get('/subscriptions/me').set(user)]) {
+      for (const res of [
+        await create(),
+        await h.http().get('/plans'),
+        await h.http().get('/subscriptions/me').set(user),
+      ]) {
         expect(res.status).toBeGreaterThanOrEqual(400);
         expect(JSON.stringify(res.body)).not.toMatch(LEAK);
         expect(res.body).toMatchObject({ status: 'error', data: null });
@@ -168,7 +266,11 @@ describe('external dependency failures [integration fuzz]', () => {
       const id = (await create()).body.data.id as string;
       h.redis.store.set(`subscription:${id}`, '{corrupt');
       const before = snapshot(h);
-      const res = await h.http().patch(`/subscriptions/${id}/plan`).set(user).send({ planId: 'plan_mech_std' });
+      const res = await h
+        .http()
+        .patch(`/subscriptions/${id}/plan`)
+        .set(user)
+        .send({ planId: 'plan_mech_std' });
       expect(res.status).toBeGreaterThanOrEqual(400);
       expect(JSON.stringify(res.body)).not.toMatch(LEAK);
       expect(snapshot(h)).toBe(before);
@@ -176,9 +278,20 @@ describe('external dependency failures [integration fuzz]', () => {
 
     it('a cache entry of the wrong SHAPE (valid JSON) never lets another user in', async () => {
       const id = (await create()).body.data.id as string;
-      for (const poisoned of ['null', '[]', '{}', '"x"', '5', '{"userId":"someone-else","status":"DRAFT"}']) {
+      for (const poisoned of [
+        'null',
+        '[]',
+        '{}',
+        '"x"',
+        '5',
+        '{"userId":"someone-else","status":"DRAFT"}',
+      ]) {
         h.redis.store.set(`subscription:${id}`, poisoned);
-        const res = await h.http().patch(`/subscriptions/${id}/plan`).set(authHeaders(USERS.mechanicB)).send({ planId: 'plan_mech_std' });
+        const res = await h
+          .http()
+          .patch(`/subscriptions/${id}/plan`)
+          .set(authHeaders(USERS.mechanicB))
+          .send({ planId: 'plan_mech_std' });
         expect(res.status).not.toBe(200);
       }
     });
@@ -186,7 +299,11 @@ describe('external dependency failures [integration fuzz]', () => {
     it('Redis timeouts on SET do not leave a half-applied plan change', async () => {
       const id = (await create()).body.data.id as string;
       h.faults.failAlways('redis.set');
-      const res = await h.http().patch(`/subscriptions/${id}/plan`).set(user).send({ planId: 'plan_mech_std' });
+      const res = await h
+        .http()
+        .patch(`/subscriptions/${id}/plan`)
+        .set(user)
+        .send({ planId: 'plan_mech_std' });
       expect(res.status).toBeGreaterThanOrEqual(400);
       expectInvariants(h, 'redis.set outage', ['core']);
     });
@@ -210,7 +327,13 @@ describe('external dependency failures [integration fuzz]', () => {
   ];
 
   type Mutation = 'create' | 'changePlan' | 'submit' | 'approve' | 'reject';
-  const MUTATIONS: Mutation[] = ['create', 'changePlan', 'submit', 'approve', 'reject'];
+  const MUTATIONS: Mutation[] = [
+    'create',
+    'changePlan',
+    'submit',
+    'approve',
+    'reject',
+  ];
 
   async function prepareFor(m: Mutation): Promise<string | undefined> {
     if (m === 'create') return undefined;
@@ -224,7 +347,11 @@ describe('external dependency failures [integration fuzz]', () => {
       case 'create':
         return create();
       case 'changePlan':
-        return h.http().patch(`/subscriptions/${id}/plan`).set(user).send({ planId: 'plan_mech_std' });
+        return h
+          .http()
+          .patch(`/subscriptions/${id}/plan`)
+          .set(user)
+          .send({ planId: 'plan_mech_std' });
       case 'submit':
         return receipt(id as string);
       case 'approve':
@@ -301,7 +428,10 @@ describe('external dependency failures [integration fuzz]', () => {
 
   it('Mongo duplicate-key / write failure on create leaves no orphan rows that break invariants', async () => {
     // [fault point, calls it actually receives during create()]
-    for (const [point, calls] of [['subscriptions.save', [1, 2]], ['transactions.save', [1]]] as const) {
+    for (const [point, calls] of [
+      ['subscriptions.save', [1, 2]],
+      ['transactions.save', [1]],
+    ] as const) {
       for (const nth of calls) {
         h.reset(FUZZ.seed, 0);
         h.faults.failOnCall(point, nth);
@@ -336,30 +466,36 @@ describe('external dependency failures [integration fuzz]', () => {
   it.each([
     ['approve', 'subscription.approved'],
     ['reject', 'subscription.expired'],
-  ] as const)('[B-20] a broker outage during %s rolls the decision back and a retry succeeds', async (op, eventType) => {
-    const id = await prepareFor(op);
-    h.faults.reset();
-    h.faults.failAlways('rabbit.publish');
+  ] as const)(
+    '[B-20] a broker outage during %s rolls the decision back and a retry succeeds',
+    async (op, eventType) => {
+      const id = await prepareFor(op);
+      h.faults.reset();
+      h.faults.failAlways('rabbit.publish');
 
-    const failed = await run(op, id);
-    expect(failed.status).toBeGreaterThanOrEqual(500);
+      const failed = await run(op, id);
+      expect(failed.status).toBeGreaterThanOrEqual(500);
 
-    // everything is back to "awaiting a decision"
-    const sub = [...h.subs.docs.values()][0];
-    const payment = [...h.payments.docs.values()][0];
-    const tx = [...h.transactions.docs.values()][0];
-    expect([sub.status, sub.state]).toEqual(['PENDING', 'PAYMENT_PENDING_APPROVAL']);
-    expect(payment.status).toBe('PENDING');
-    expect(tx.status).toBe('PENDING');
-    expect(h.rabbit.ofType(eventType)).toHaveLength(0);
-    expect(h.oneSignal.notifications).toHaveLength(0);
+      // everything is back to "awaiting a decision"
+      const sub = [...h.subs.docs.values()][0];
+      const payment = [...h.payments.docs.values()][0];
+      const tx = [...h.transactions.docs.values()][0];
+      expect([sub.status, sub.state]).toEqual([
+        'PENDING',
+        'PAYMENT_PENDING_APPROVAL',
+      ]);
+      expect(payment.status).toBe('PENDING');
+      expect(tx.status).toBe('PENDING');
+      expect(h.rabbit.ofType(eventType)).toHaveLength(0);
+      expect(h.oneSignal.notifications).toHaveLength(0);
 
-    // broker recovers -> the very same request now succeeds, exactly once
-    h.faults.reset();
-    expect((await run(op, id)).status).toBe(201);
-    expect(h.rabbit.ofType(eventType)).toHaveLength(1);
-    expectInvariants(h, { op }, undefined, ['H4']);
-  });
+      // broker recovers -> the very same request now succeeds, exactly once
+      h.faults.reset();
+      expect((await run(op, id)).status).toBe(201);
+      expect(h.rabbit.ofType(eventType)).toHaveLength(1);
+      expectInvariants(h, { op }, undefined, ['H4']);
+    },
+  );
 
   // The stale-cache half of B-20, as a user-visible symptom.
   it('[B-20] after a failed cache invalidation a second approval is NOT possible', async () => {
@@ -370,6 +506,8 @@ describe('external dependency failures [integration fuzz]', () => {
     h.faults.reset();
     const again = await approve(id as string);
     expect(again.status).toBe(400);
-    expect(h.rabbit.ofType('subscription.approved').length).toBeLessThanOrEqual(1);
+    expect(h.rabbit.ofType('subscription.approved').length).toBeLessThanOrEqual(
+      1,
+    );
   });
 });

@@ -24,7 +24,7 @@ import { SubscriptionRepository } from '../repository/subscription';
 import { RabbitMQService } from '../utils/rabbitmqUtils';
 import { RedisService } from '../utils/redisUtils';
 import { OneSignalService } from '../utils/oneSignalUtils';
-import { MedusaPlanService } from './medusaPlan';
+import { PlanService } from './plan';
 import { PaymentService } from './payment';
 import { TransactionService } from './transaction';
 
@@ -49,45 +49,26 @@ export class SubscriptionService {
   constructor(
     private readonly subscriptionRepository: SubscriptionRepository,
     private readonly redisService: RedisService,
-    private readonly medusaPlanService: MedusaPlanService,
+    private readonly planService: PlanService,
     private readonly transactionService: TransactionService,
     private readonly paymentService: PaymentService,
     private readonly rabbitMQService: RabbitMQService,
     private readonly oneSignalService: OneSignalService,
   ) {}
 
-  async getPlans(
-    user: CurrentUserDto | undefined,
-    publishableKey?: string,
-  ): Promise<PlanDto[]> {
-    return this.medusaPlanService.getPlans(
-      user,
-      this.requirePublishableKey(publishableKey),
-    );
+  async getPlans(user: CurrentUserDto | undefined): Promise<PlanDto[]> {
+    return this.planService.getPlans(user);
   }
 
-  async getPlan(
-    planId: string,
-    user?: CurrentUserDto,
-    publishableKey?: string,
-  ): Promise<PlanDto> {
-    return this.medusaPlanService.getPlan(
-      planId,
-      this.requirePublishableKey(publishableKey),
-      user,
-    );
+  async getPlan(planId: string, user?: CurrentUserDto): Promise<PlanDto> {
+    return this.planService.getPlan(planId, user);
   }
 
   async createSubscription(
     user: CurrentUserDto,
     input: CreateSubscriptionDto,
-    publishableKey?: string,
   ): Promise<SubscriptionDto> {
-    const plan = await this.getPlan(
-      this.requirePlanId(input),
-      user,
-      publishableKey,
-    );
+    const plan = await this.getPlan(this.requirePlanId(input), user);
 
     const subscription = await this.subscriptionRepository.createSubscription({
       userId: user.id,
@@ -111,14 +92,22 @@ export class SubscriptionService {
         transaction.id,
       );
 
-    return linkedSubscription ?? subscription;
+    const base = linkedSubscription ?? subscription;
+    return {
+      ...base,
+      planName: plan.name,
+      amount: plan.price,
+      currency: plan.currency ?? 'USD',
+      tokenCredit: plan.tokenCredit,
+      qrImage: plan.qrImage,
+      deepLink: plan.deepLink,
+    };
   }
 
   async changeSubscriptionPlan(
     user: CurrentUserDto,
     subscriptionId: string,
     input: ChangeSubscriptionPlanDto,
-    publishableKey?: string,
   ): Promise<SubscriptionDto> {
     this.assertObjectId(subscriptionId, 'subscriptionId');
     const planId = this.requirePlanId(input);
@@ -130,7 +119,7 @@ export class SubscriptionService {
       );
     }
 
-    const plan = await this.getPlan(planId, user, publishableKey);
+    const plan = await this.getPlan(planId, user);
 
     // The draft's transaction carries the price the user is asked to pay; it
     // must follow the plan, otherwise the payment would use the OLD plan's amount.
@@ -163,7 +152,6 @@ export class SubscriptionService {
 
   async getCurrentSubscription(
     user: CurrentUserDto,
-    publishableKey?: string,
   ): Promise<SubscriptionDto & { qrImage?: string; deepLink?: string }> {
     const subscription =
       await this.subscriptionRepository.findLatestSubscriptionForUser(user.id);
@@ -172,12 +160,22 @@ export class SubscriptionService {
       throw new NotFoundException('Current subscription not found');
     }
 
-    const plan = await this.getPlan(subscription.planId, user, publishableKey);
+    const [plan, payment] = await Promise.all([
+      this.getPlan(subscription.planId, user),
+      this.paymentService.findLatestPaymentForSubscription(subscription.id),
+    ]);
 
     return {
       ...subscription,
+      planName: plan.name,
+      amount: plan.price,
+      currency: plan.currency ?? 'USD',
+      tokenCredit: plan.tokenCredit,
       qrImage: plan.qrImage,
       deepLink: plan.deepLink,
+      paymentId: payment?.id,
+      receiptUrl: payment?.receiptUrl,
+      approvalDeadline: payment?.approvalDeadline,
     };
   }
 
@@ -189,13 +187,12 @@ export class SubscriptionService {
 
   async getAdminSubscriptionDetail(
     subscriptionId: string,
-    publishableKey?: string,
   ): Promise<AdminSubscriptionDetail> {
     this.assertObjectId(subscriptionId, 'subscriptionId');
 
     const subscription = await this.getSubscription(subscriptionId);
     const [plan, payment] = await Promise.all([
-      this.getPlan(subscription.planId, undefined, publishableKey),
+      this.getPlan(subscription.planId),
       this.paymentService.findLatestPaymentForSubscription(subscription.id),
     ]);
 
@@ -203,16 +200,12 @@ export class SubscriptionService {
   }
 
   async approveSubscription(
-    adminId: string,
+    adminId: string | undefined,
     subscriptionId: string,
-    publishableKey?: string,
   ): Promise<AdminSubscriptionDetail> {
     this.assertObjectId(subscriptionId, 'subscriptionId');
 
-    const detail = await this.getAdminSubscriptionDetail(
-      subscriptionId,
-      publishableKey,
-    );
+    const detail = await this.getAdminSubscriptionDetail(subscriptionId);
     if (detail.subscription.status !== 'PENDING') {
       throw new BadRequestException(
         'Only pending subscriptions can be approved',
@@ -315,10 +308,9 @@ export class SubscriptionService {
   }
 
   async rejectSubscription(
-    adminId: string,
+    adminId: string | undefined,
     subscriptionId: string,
     input: RejectSubscriptionDto,
-    publishableKey?: string,
   ): Promise<AdminSubscriptionDetail> {
     this.assertObjectId(subscriptionId, 'subscriptionId');
 
@@ -328,10 +320,7 @@ export class SubscriptionService {
       );
     }
 
-    const detail = await this.getAdminSubscriptionDetail(
-      subscriptionId,
-      publishableKey,
-    );
+    const detail = await this.getAdminSubscriptionDetail(subscriptionId);
     if (detail.subscription.status !== 'PENDING') {
       throw new BadRequestException(
         'Only pending subscriptions can be rejected',
@@ -576,19 +565,6 @@ export class SubscriptionService {
     if (!ObjectId.isValid(value)) {
       throw new BadRequestException(`${field} must be a valid ObjectId`);
     }
-  }
-
-  private requirePublishableKey(publishableKey?: string): string {
-    const resolved =
-      publishableKey?.trim() || process.env.MEDUSA_PUBLISHABLE_API_KEY?.trim();
-
-    if (!resolved) {
-      throw new BadRequestException(
-        'x-publishable-api-key header is required (or set MEDUSA_PUBLISHABLE_API_KEY in env)',
-      );
-    }
-
-    return resolved;
   }
 
   /**

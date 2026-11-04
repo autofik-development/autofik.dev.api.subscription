@@ -13,10 +13,14 @@ import { errorMessage } from '../utils/errorUtils';
 import { RedisService } from '../utils/redisUtils';
 
 const PLAN_CACHE_TTL_SECONDS = Number(
-  process.env.MEDUSA_PLAN_CACHE_TTL_SECONDS ?? 120,
+  process.env.PLAN_CACHE_TTL_SECONDS ?? 120,
 );
 
-type MedusaPlan = {
+/** The super admin's internal plan API (it replaced Medusa's /store/plans). */
+const PLANS_PATH = '/api/admin/internal/plans';
+const PLANS_CACHE_KEY = 'plans:catalog';
+
+type CatalogPlan = {
   id: string;
   key?: string;
   slug?: string;
@@ -38,19 +42,19 @@ type MedusaPlan = {
 };
 
 @Injectable()
-export class MedusaPlanService {
-  private readonly logger = new Logger(MedusaPlanService.name);
-  private readonly medusaBaseUrl = (
-    process.env.MEDUSA_BASE_URL || 'http://localhost:9000'
-  ).replace(/\/+$/, '');
+export class PlanService {
+  private readonly logger = new Logger(PlanService.name);
+  // PLAN_SERVICE_URL / PLAN_SERVICE_KEY: the super admin's base URL and the
+  // X-Service-Key it issued to this service - env only, never a request.
+  private readonly planServiceUrl = (process.env.PLAN_SERVICE_URL ?? '')
+    .trim()
+    .replace(/\/+$/, '');
+  private readonly planServiceKey = (process.env.PLAN_SERVICE_KEY ?? '').trim();
 
   constructor(private readonly redisService: RedisService) {}
 
-  async getPlans(
-    user: CurrentUserDto | undefined,
-    publishableKey: string,
-  ): Promise<PlanDto[]> {
-    const plans = (await this.getMedusaPlans(publishableKey)).map((plan) =>
+  async getPlans(user: CurrentUserDto | undefined): Promise<PlanDto[]> {
+    const plans = (await this.getCatalogPlans()).map((plan) =>
       this.toPlan(plan),
     );
 
@@ -63,11 +67,7 @@ export class MedusaPlanService {
     return plans.filter((plan) => plan.userRole === user.role);
   }
 
-  async getPlan(
-    planId: string,
-    publishableKey: string,
-    user?: CurrentUserDto,
-  ): Promise<PlanDto> {
+  async getPlan(planId: string, user?: CurrentUserDto): Promise<PlanDto> {
     const normalizedPlanId =
       typeof planId === 'string' ? planId.trim() : undefined;
 
@@ -77,17 +77,17 @@ export class MedusaPlanService {
 
     if (normalizedPlanId.includes('{{') || normalizedPlanId.includes('}}')) {
       throw new BadRequestException(
-        'planId is not resolved. Run the Medusa Plans request first or set medusaPlanId in Postman.',
+        'planId is not resolved. Run the List Plans request first or set the plan id in Postman.',
       );
     }
 
-    const plan = (await this.getMedusaPlans(publishableKey))
-      .map((medusaPlan) => this.toPlan(medusaPlan))
+    const plan = (await this.getCatalogPlans())
+      .map((catalogPlan) => this.toPlan(catalogPlan))
       .find(
-        (medusaPlan) =>
-          medusaPlan.id === normalizedPlanId ||
-          medusaPlan.key === normalizedPlanId ||
-          medusaPlan.slug === normalizedPlanId,
+        (catalogPlan) =>
+          catalogPlan.id === normalizedPlanId ||
+          catalogPlan.key === normalizedPlanId ||
+          catalogPlan.slug === normalizedPlanId,
       );
 
     if (!plan) {
@@ -105,17 +105,18 @@ export class MedusaPlanService {
     return plan;
   }
 
-  private async getMedusaPlans(publishableKey: string): Promise<MedusaPlan[]> {
-    const cacheKey = this.plansCacheKey(publishableKey);
-    const cached = await this.redisService.get<unknown>(cacheKey);
+  private async getCatalogPlans(): Promise<CatalogPlan[]> {
+    // One catalogue for everyone: the key is this service's own, so the cache
+    // is no longer split per caller-supplied key (nor named after one).
+    const cached = await this.redisService.get<unknown>(PLANS_CACHE_KEY);
     if (cached) {
       return this.usablePlans(cached);
     }
 
     const response = await this.fetchJson<{
-      plans?: MedusaPlan[];
-      data?: { plans?: MedusaPlan[] };
-    }>('/store/plans', publishableKey);
+      plans?: CatalogPlan[];
+      data?: { plans?: CatalogPlan[] };
+    }>(PLANS_PATH);
     // The catalogue is untrusted JSON: a null body, a non-object body or a
     // malformed entry must neither crash the request nor reach a transaction.
     const body: { plans?: unknown; data?: { plans?: unknown } } =
@@ -124,20 +125,20 @@ export class MedusaPlanService {
       body.data !== null && typeof body.data === 'object' ? body.data : {};
     const plans = this.usablePlans(data.plans ?? body.plans);
 
-    await this.redisService.set(cacheKey, plans, PLAN_CACHE_TTL_SECONDS);
+    await this.redisService.set(PLANS_CACHE_KEY, plans, PLAN_CACHE_TTL_SECONDS);
     return plans;
   }
 
   /** Keeps only entries that can be safely mapped and priced; skips the rest. */
-  private usablePlans(candidate: unknown): MedusaPlan[] {
+  private usablePlans(candidate: unknown): CatalogPlan[] {
     if (!Array.isArray(candidate)) {
       return [];
     }
 
-    return candidate.filter((entry): entry is MedusaPlan => {
+    return candidate.filter((entry): entry is CatalogPlan => {
       const usable = this.isUsablePlan(entry);
       if (!usable) {
-        this.logger.warn('Skipping a malformed plan from the Medusa catalogue');
+        this.logger.warn('Skipping a malformed plan from the plan catalogue');
       }
       return usable;
     });
@@ -148,7 +149,7 @@ export class MedusaPlanService {
       return false;
     }
 
-    const plan = entry as MedusaPlan;
+    const plan = entry as CatalogPlan;
     if (typeof plan.id !== 'string' || plan.id.trim().length === 0) {
       return false;
     }
@@ -184,32 +185,31 @@ export class MedusaPlanService {
     return Number.NaN;
   }
 
-  private plansCacheKey(publishableKey: string): string {
-    return `medusa:plans:${publishableKey}`;
-  }
-
-  private async fetchJson<T>(path: string, publishableKey: string): Promise<T> {
+  private async fetchJson<T>(path: string): Promise<T> {
     let response: Response;
+
+    if (!this.planServiceUrl) {
+      this.logger.error('PLAN_SERVICE_URL is not set; plans cannot be read');
+      throw new ServiceUnavailableException('Plan service is not configured');
+    }
 
     try {
       response = await withSpan(
-        'medusa.request',
+        'plan_service.request',
         () =>
-          fetch(`${this.medusaBaseUrl}${path}`, {
+          fetch(`${this.planServiceUrl}${path}`, {
             headers: {
-              'x-publishable-api-key': publishableKey,
+              'X-Service-Key': this.planServiceKey,
             },
           }),
-        { attributes: { 'medusa.path': path, 'http.method': 'GET' } },
+        { attributes: { 'plan_service.path': path, 'http.method': 'GET' } },
       );
     } catch (error) {
       this.logger.error(
-        `Medusa request failed path=${path}: ${errorMessage(error)}`,
+        `Plan service request failed path=${path}: ${errorMessage(error)}`,
       );
 
-      throw new ServiceUnavailableException(
-        'Medusa plan service is unavailable',
-      );
+      throw new ServiceUnavailableException('Plan service is unavailable');
     }
 
     const bodyText = await response.text();
@@ -218,27 +218,27 @@ export class MedusaPlanService {
 
     if (response.status === 400) {
       this.logger.warn(
-        `Medusa request rejected path=${path}: ${message ?? 'no message'}`,
+        `Plan service request rejected path=${path}: ${message ?? 'no message'}`,
       );
 
       throw new BadRequestException(
-        message ?? `Medusa plan service rejected request ${path}`,
+        message ?? `Plan service rejected request ${path}`,
       );
     }
 
     if (response.status === 404) {
-      this.logger.warn(`Medusa resource not found path=${path}`);
+      this.logger.warn(`Plan service resource not found path=${path}`);
 
       throw new NotFoundException(message ?? 'Plan not found');
     }
 
     if (!response.ok) {
       this.logger.error(
-        `Medusa request failed path=${path} status=${response.status}: ${message ?? 'no message'}`,
+        `Plan service request failed path=${path} status=${response.status}: ${message ?? 'no message'}`,
       );
 
       throw new ServiceUnavailableException(
-        message ?? `Medusa plan service returned ${response.status}`,
+        message ?? `Plan service returned ${response.status}`,
       );
     }
 
@@ -272,7 +272,7 @@ export class MedusaPlanService {
     return typeof error === 'string' ? error : undefined;
   }
 
-  private toPlan(plan: MedusaPlan): PlanDto {
+  private toPlan(plan: CatalogPlan): PlanDto {
     const metadata = plan.metadata ?? {};
     const features = this.toFeatures(plan);
 
@@ -306,7 +306,7 @@ export class MedusaPlanService {
     };
   }
 
-  private toFeatures(plan: MedusaPlan): PlanFeatureDto[] {
+  private toFeatures(plan: CatalogPlan): PlanFeatureDto[] {
     const rawItems = Array.isArray(
       (plan.features as { items?: unknown[] })?.items,
     )
@@ -336,20 +336,19 @@ export class MedusaPlanService {
       .trim()
       .toUpperCase();
 
-    if (
-      normalized === 'FREE' ||
-      normalized === 'STARTER' ||
-      normalized === 'STANDARD' ||
-      normalized === 'PRO'
-    ) {
-      return normalized;
-    }
+    const tierByNormalized: Record<string, PlanTier> = {
+      FREE: 'Free',
+      STARTER: 'Starter',
+      STANDARD: 'Standard',
+      PRO: 'Pro',
+      ACTIVE: 'Active',
+      UNLIMITED: 'Unlimited',
+      BASIC: 'Basic',
+      PREMIUM: 'Premium',
+      BUSINESS: 'Pro',
+    };
 
-    if (normalized === 'BUSINESS') {
-      return 'PRO';
-    }
-
-    return 'STANDARD';
+    return tierByNormalized[normalized] ?? 'Standard';
   }
 
   private toUserRole(value: unknown): UserRole | undefined {

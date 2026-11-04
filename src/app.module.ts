@@ -22,16 +22,15 @@ import { SubscriptionRepository } from './repository/subscription';
 import { PaymentRepository } from './repository/payment';
 import { TransactionRepository } from './repository/transaction';
 import { ProcessedBillingEventRepository } from './repository/billingEvent';
-import { MedusaPlanService } from './service/medusaPlan';
+import { PlanService } from './service/plan';
 import { SubscriptionService } from './service/subscription';
 import { PaymentService } from './service/payment';
 import { TransactionService } from './service/transaction';
 import { BillingEventConsumer } from './consumer/billingEvent';
 import { MicroserviceTokenSdk } from './graphql/context/microserviceTokenSdk';
-import { AdminAuthMiddleware, AuthMiddleware } from './middleware/authMiddleware';
+import { AdminTokenMiddleware } from './middleware/adminTokenMiddleware';
+import { AuthMiddleware } from './middleware/authMiddleware';
 import { TelegramService } from './service/telegrambot';
-
-
 
 @Module({
   imports: [
@@ -60,7 +59,7 @@ import { TelegramService } from './service/telegrambot';
     PaymentRepository,
     TransactionRepository,
     ProcessedBillingEventRepository,
-    MedusaPlanService,
+    PlanService,
     SubscriptionService,
     MicroserviceTokenSdk,
     PaymentService,
@@ -79,6 +78,6 @@ export class AppModule implements NestModule {
         PaymentController,
         TransactionController,
       );
-    consumer.apply(AdminAuthMiddleware).forRoutes(AdminSubscriptionController);
+    consumer.apply(AdminTokenMiddleware).forRoutes(AdminSubscriptionController);
   }
 }
