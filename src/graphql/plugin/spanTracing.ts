@@ -7,10 +7,10 @@ import {
 
 // Independent of the auto-instrumentation registered in src/tracing.ts —
 // that covers protocol-level spans (HTTP/AMQP) automatically. This wraps a
-// specific microservice call (Medusa HTTP request, RabbitMQ event handling,
+// specific microservice call (plan service HTTP request, RabbitMQ event handling,
 // etc.) in a named span carrying business attributes (plan id, event id,
 // subscription id, ...) so those hops are identifiable in Jaeger by more
-// than "GET /store/plans".
+// than "GET /api/admin/internal/plans".
 const tracer = trace.getTracer(
   process.env.JAEGER_SERVICE_NAME || 'autofik-subscription-service',
 );

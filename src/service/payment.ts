@@ -30,7 +30,7 @@ import { S3Service, UploadableFile } from '../utils/s3Utils';
 import { validateReceipt } from '../utils/receiptValidation';
 import { TransactionService } from './transaction';
 import { RabbitMQService } from '../utils/rabbitmqUtils';
-import { MedusaPlanService } from './medusaPlan';
+import { PlanService } from './plan';
 
 export interface CreatePaymentRecordInput {
   subscriptionId: string;
@@ -73,7 +73,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     private readonly redisService: RedisService,
     private readonly s3Service: S3Service,
     private readonly rabbitMQService: RabbitMQService,
-    @Optional() private readonly medusaPlanService?: MedusaPlanService,
+    @Optional() private readonly planService?: PlanService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -154,10 +154,11 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     // Atomic claim FIRST (DRAFT -> PENDING). Of several concurrent submissions
     // for the same subscription exactly one goes on to upload, pay and publish;
     // the others are refused before any side effect.
-    const claimed = await this.subscriptionRepository.transitionSubscriptionStatus(
-      subscription,
-      { status: 'PENDING', state: 'PAYMENT_PENDING_APPROVAL' },
-    );
+    const claimed =
+      await this.subscriptionRepository.transitionSubscriptionStatus(
+        subscription,
+        { status: 'PENDING', state: 'PAYMENT_PENDING_APPROVAL' },
+      );
     if (!claimed) {
       throw new BadRequestException(
         'Payment can only be submitted for a draft subscription',
@@ -234,7 +235,6 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
   async getPayment(
     user: CurrentUserDto,
     paymentId: string,
-    publishableKey?: string,
   ): Promise<PaymentTransactionDto> {
     this.assertObjectId(paymentId, 'paymentId');
 
@@ -247,18 +247,15 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
       throw new ForbiddenException('Payment belongs to another user');
     }
 
-    if (this.medusaPlanService && payment.subscriptionId) {
+    if (this.planService && payment.subscriptionId) {
       const subscription =
         await this.subscriptionRepository.findSubscriptionById(
           payment.subscriptionId,
         );
       if (subscription?.planId) {
         try {
-          const key =
-            publishableKey || process.env.MEDUSA_PUBLISHABLE_API_KEY || '';
-          const plan = await this.medusaPlanService.getPlan(
+          const plan = await this.planService.getPlan(
             subscription.planId,
-            key,
             user,
           );
           return {

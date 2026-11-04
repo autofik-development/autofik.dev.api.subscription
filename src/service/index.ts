@@ -1,4 +1,4 @@
 export * from './subscription';
-export * from './medusaPlan';
+export * from './plan';
 export * from './payment';
 export * from './transaction';

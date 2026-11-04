@@ -34,12 +34,6 @@ const USER_ROLE_HEADER = {
   required: false,
   description: 'GARAGE | MECHANIC | CUSTOM (defaults to all if omitted)',
 };
-const PUBLISHABLE_KEY_HEADER = {
-  name: 'x-publishable-api-key',
-  required: false,
-  description:
-    'Medusa store publishable key (falls back to MEDUSA_PUBLISHABLE_API_KEY env var)',
-};
 const AUTHORIZATION_HEADER = {
   name: 'authorization',
   required: true,
@@ -57,20 +51,13 @@ export class PlanController {
   @Get()
   @ApiOperation({ summary: 'List plans available for the caller role' })
   @ApiHeader(USER_ROLE_HEADER)
-  @ApiHeader(PUBLISHABLE_KEY_HEADER)
-  async findAll(
-    @Headers('x-user-role') userRole?: string,
-    @Headers('x-publishable-api-key') publishableKey?: string,
-  ) {
+  async findAll(@Headers('x-user-role') userRole?: string) {
     this.logger.log(`findAll start userRole=${userRole ?? 'all'}`);
 
     try {
       const role = toUserRole(userRole);
       const user = role ? { id: '', role } : undefined;
-      const plans = await this.subscriptionService.getPlans(
-        user,
-        publishableKey,
-      );
+      const plans = await this.subscriptionService.getPlans(user);
 
       this.logger.log(`findAll success count=${plans.length}`);
 
@@ -92,19 +79,11 @@ export class PlanController {
   @Get(':planId')
   @ApiOperation({ summary: 'Get a plan by id' })
   @ApiParam({ name: 'planId' })
-  @ApiHeader(PUBLISHABLE_KEY_HEADER)
-  async findOne(
-    @Param('planId') planId: string,
-    @Headers('x-publishable-api-key') publishableKey?: string,
-  ) {
+  async findOne(@Param('planId') planId: string) {
     this.logger.log(`findOne start planId=${planId}`);
 
     try {
-      const plan = await this.subscriptionService.getPlan(
-        planId,
-        undefined,
-        publishableKey,
-      );
+      const plan = await this.subscriptionService.getPlan(planId, undefined);
 
       this.logger.log(`findOne success planId=${planId}`);
 
@@ -134,12 +113,10 @@ export class SubscriptionController {
   @Post()
   @ApiOperation({ summary: 'Create a draft subscription for a plan' })
   @ApiHeader(AUTHORIZATION_HEADER)
-  @ApiHeader(PUBLISHABLE_KEY_HEADER)
   @ApiBody({ type: CreateSubscriptionDto })
   async create(
     @AuthUser() user: CurrentUserDto,
     @Body() body: CreateSubscriptionDto,
-    @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
     this.logger.log(`create start userId=${user.id}`);
 
@@ -147,7 +124,6 @@ export class SubscriptionController {
       const subscription = await this.subscriptionService.createSubscription(
         user,
         body,
-        publishableKey,
       );
 
       this.logger.log(`create success subscriptionId=${subscription.id}`);
@@ -171,13 +147,11 @@ export class SubscriptionController {
   @ApiOperation({ summary: 'Change the plan on a draft subscription' })
   @ApiParam({ name: 'subscriptionId' })
   @ApiHeader(AUTHORIZATION_HEADER)
-  @ApiHeader(PUBLISHABLE_KEY_HEADER)
   @ApiBody({ type: ChangeSubscriptionPlanDto })
   async changePlan(
     @AuthUser() user: CurrentUserDto,
     @Param('subscriptionId') subscriptionId: string,
     @Body() body: ChangeSubscriptionPlanDto,
-    @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
     this.logger.log(
       `changePlan start subscriptionId=${subscriptionId} userId=${user.id}`,
@@ -189,7 +163,6 @@ export class SubscriptionController {
           user,
           subscriptionId,
           body,
-          publishableKey,
         );
 
       this.logger.log(`changePlan success subscriptionId=${subscriptionId}`);
@@ -212,19 +185,12 @@ export class SubscriptionController {
   @Get('me')
   @ApiOperation({ summary: `Get the caller's current subscription` })
   @ApiHeader(AUTHORIZATION_HEADER)
-  @ApiHeader(PUBLISHABLE_KEY_HEADER)
-  async findCurrent(
-    @AuthUser() user: CurrentUserDto,
-    @Headers('x-publishable-api-key') publishableKey?: string,
-  ) {
+  async findCurrent(@AuthUser() user: CurrentUserDto) {
     this.logger.log(`findCurrent start userId=${user.id}`);
 
     try {
       const subscription =
-        await this.subscriptionService.getCurrentSubscription(
-          user,
-          publishableKey,
-        );
+        await this.subscriptionService.getCurrentSubscription(user);
 
       this.logger.log(`findCurrent success userId=${user.id}`);
 
@@ -287,18 +253,14 @@ export class AdminSubscriptionController {
   @Get(':subscriptionId')
   @ApiOperation({ summary: 'Get subscription + plan + latest payment detail' })
   @ApiParam({ name: 'subscriptionId' })
-  @ApiHeader(PUBLISHABLE_KEY_HEADER)
-  async findDetail(
-    @Param('subscriptionId') subscriptionId: string,
-    @Headers('x-publishable-api-key') publishableKey?: string,
-  ) {
+  async findDetail(@Param('subscriptionId') subscriptionId: string) {
     this.logger.log(`findDetail start subscriptionId=${subscriptionId}`);
 
     try {
-      const detail = await this.subscriptionService.getAdminSubscriptionDetail(
-        subscriptionId,
-        publishableKey,
-      );
+      const detail =
+        await this.subscriptionService.getAdminSubscriptionDetail(
+          subscriptionId,
+        );
 
       this.logger.log(`findDetail success subscriptionId=${subscriptionId}`);
 
@@ -320,11 +282,9 @@ export class AdminSubscriptionController {
   @Post(':subscriptionId/approve')
   @ApiOperation({ summary: 'Approve a pending subscription' })
   @ApiParam({ name: 'subscriptionId' })
-  @ApiHeader(PUBLISHABLE_KEY_HEADER)
   async approve(
     @AdminId() adminId: string | undefined,
     @Param('subscriptionId') subscriptionId: string,
-    @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
     this.logger.log(
       `approve start subscriptionId=${subscriptionId} adminId=${adminId ?? 'none'}`,
@@ -334,7 +294,6 @@ export class AdminSubscriptionController {
       const subscription = await this.subscriptionService.approveSubscription(
         adminId,
         subscriptionId,
-        publishableKey,
       );
 
       this.logger.log(`approve success subscriptionId=${subscriptionId}`);
@@ -357,13 +316,11 @@ export class AdminSubscriptionController {
   @Post(':subscriptionId/reject')
   @ApiOperation({ summary: 'Reject a pending subscription' })
   @ApiParam({ name: 'subscriptionId' })
-  @ApiHeader(PUBLISHABLE_KEY_HEADER)
   @ApiBody({ type: RejectSubscriptionDto })
   async reject(
     @AdminId() adminId: string | undefined,
     @Param('subscriptionId') subscriptionId: string,
     @Body() body: RejectSubscriptionDto,
-    @Headers('x-publishable-api-key') publishableKey?: string,
   ) {
     this.logger.log(
       `reject start subscriptionId=${subscriptionId} adminId=${adminId ?? 'none'}`,
@@ -374,7 +331,6 @@ export class AdminSubscriptionController {
         adminId,
         subscriptionId,
         body,
-        publishableKey,
       );
 
       this.logger.log(`reject success subscriptionId=${subscriptionId}`);

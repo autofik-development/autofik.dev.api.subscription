@@ -20,10 +20,6 @@ async function bootstrap() {
     .setTitle('Autofik Subscription API')
     .setDescription('Subscription, payment, and admin endpoints')
     .setVersion('1.0')
-    .addApiKey(
-      { type: 'apiKey', in: 'header', name: 'x-publishable-api-key' },
-      'publishable-api-key',
-    )
     .build();
   const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup('api-docs', app, swaggerDocument);

@@ -8,7 +8,7 @@ import {
 import { ObjectId } from 'mongodb';
 import { CurrentUserDto, TransactionDto } from '../dto';
 import { TransactionRepository } from '../repository/transaction';
-import { MedusaPlanService } from './medusaPlan';
+import { PlanService } from './plan';
 
 export interface CreateTransactionInput {
   subscriptionId: string;
@@ -31,7 +31,7 @@ export interface CreateSubscriptionTransactionInput {
 export class TransactionService {
   constructor(
     private readonly transactionRepository: TransactionRepository,
-    @Optional() private readonly medusaPlanService?: MedusaPlanService,
+    @Optional() private readonly planService?: PlanService,
   ) {}
 
   async createTransaction(
@@ -67,22 +67,15 @@ export class TransactionService {
   async getOwnedTransaction(
     user: CurrentUserDto,
     transactionId: string,
-    publishableKey?: string,
   ): Promise<TransactionDto> {
     const transaction = await this.getTransaction(transactionId);
     if (transaction.userId !== user.id) {
       throw new ForbiddenException('Transaction belongs to another user');
     }
 
-    if (this.medusaPlanService && transaction.planId) {
+    if (this.planService && transaction.planId) {
       try {
-        const key =
-          publishableKey || process.env.MEDUSA_PUBLISHABLE_API_KEY || '';
-        const plan = await this.medusaPlanService.getPlan(
-          transaction.planId,
-          key,
-          user,
-        );
+        const plan = await this.planService.getPlan(transaction.planId, user);
         return {
           ...transaction,
           planName: plan.name,
