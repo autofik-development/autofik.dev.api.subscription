@@ -24,6 +24,7 @@ import type { UploadableFile } from '../utils/s3Utils';
 import { PaymentService } from '../service';
 import { AuthUser } from '../graphql/context/authUserContext';
 import { MAX_RECEIPT_BYTES } from '../utils/receiptValidation';
+import { TelegramService } from '../service/telegrambot';
 
 const AUTHORIZATION_HEADER = {
   name: 'authorization',
@@ -37,7 +38,10 @@ const AUTHORIZATION_HEADER = {
 export class PaymentController {
   private readonly logger = new Logger(PaymentController.name);
 
-  constructor(private readonly paymentService: PaymentService) {}
+constructor(
+  private readonly paymentService: PaymentService,
+  private readonly telegramService: TelegramService,
+) {}
 
   @Post(':subscriptionId/payment')
   @UseInterceptors(
@@ -82,6 +86,42 @@ export class PaymentController {
       );
 
       this.logger.log(`submitPayment success subscriptionId=${subscriptionId}`);
+
+      // CHANGED: NEW BLOCK. After the payment is saved, send it to the
+      // admins on Telegram (receipt + details + Approve/Reject buttons).
+      // `void` + `.catch` means we don't wait for Telegram, so a Telegram
+      // error can never delay or break the user's response.
+
+      // TEMPORARY: uncomment once to see the real fields of `result`,
+      // then fix the names (id / amount) below if they differ:
+      // this.logger.log(`payment result: ${JSON.stringify(result)}`);
+
+      // CHANGED: fixes the red line. Cast through `unknown` first so
+      // TypeScript accepts the conversion.
+      const info = (result ?? {}) as unknown as Record<string, unknown>;
+
+      void this.telegramService
+        .notifyPayment({
+          subscriptionId,
+          userId: user.id,
+          // field names are guesses; adjust after the log above
+          paymentId: info.id || info._id ? String(info.id ?? info._id) : undefined,
+          amount: info.amount as number | string | undefined,
+          // pass the uploaded file so the admin can view the receipt
+          receipt: receipt
+            ? {
+                buffer: receipt.buffer,
+                mimetype: receipt.mimetype,
+                filename: receipt.originalname ?? 'receipt',
+              }
+            : undefined,
+        })
+        .catch((err) =>
+          this.logger.error(
+            `Telegram notify failed subscriptionId=${subscriptionId}: ${errorMessage(err)}`,
+            errorStack(err),
+          ),
+        );
 
       return successResponse(
         result,

@@ -1,4 +1,5 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { mongodbConfig } from './config/mongodbConfig';
 import {
@@ -28,11 +29,13 @@ import { TransactionService } from './service/transaction';
 import { BillingEventConsumer } from './consumer/billingEvent';
 import { MicroserviceTokenSdk } from './graphql/context/microserviceTokenSdk';
 import { AdminAuthMiddleware, AuthMiddleware } from './middleware/authMiddleware';
+import { TelegramService } from './service/telegrambot';
 
-// Payment approval subscription and timeout handling are now owned by PaymentService.
+
 
 @Module({
   imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
     TypeOrmModule.forRoot(mongodbConfig()),
     TypeOrmModule.forFeature([
       SubscriptionEntity,
@@ -64,13 +67,11 @@ import { AdminAuthMiddleware, AuthMiddleware } from './middleware/authMiddleware
     TransactionService,
     BillingEventConsumer,
     S3Service,
+    TelegramService,
   ],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
-    // Every route of these controllers resolves a caller identity, so they are
-    // gated wholesale. PlanController is the public catalogue; the admin
-    // controller needs a verified ADMIN identity instead.
     consumer
       .apply(AuthMiddleware)
       .forRoutes(
