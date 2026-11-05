@@ -9,7 +9,7 @@ import {
   Optional,
 } from '@nestjs/common';
 
-// into the payment service. Removed the separate PaymentApprovalCheckerService
+
 import { ObjectId } from 'mongodb';
 import { randomUUID } from 'crypto';
 import type { SubscriptionState, BillingState } from '../enum';
@@ -31,6 +31,7 @@ import { validateReceipt } from '../utils/receiptValidation';
 import { TransactionService } from './transaction';
 import { RabbitMQService } from '../utils/rabbitmqUtils';
 import { PlanService } from './plan';
+import { TelegramService } from './telegrambot';
 
 export interface CreatePaymentRecordInput {
   subscriptionId: string;
@@ -73,6 +74,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     private readonly redisService: RedisService,
     private readonly s3Service: S3Service,
     private readonly rabbitMQService: RabbitMQService,
+    private readonly telegram: TelegramService,
     @Optional() private readonly planService?: PlanService,
   ) {}
 
@@ -146,14 +148,8 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('A receipt is required to confirm payment');
     }
 
-    // Content is checked before any side effect. The declared type/filename are
-    // ignored (phones send application/octet-stream, image/jpg, ...); the file
-    // is stored under the type and extension detected from its bytes.
     const validatedReceipt = receipt ? validateReceipt(receipt) : undefined;
 
-    // Atomic claim FIRST (DRAFT -> PENDING). Of several concurrent submissions
-    // for the same subscription exactly one goes on to upload, pay and publish;
-    // the others are refused before any side effect.
     const claimed =
       await this.subscriptionRepository.transitionSubscriptionStatus(
         subscription,
@@ -209,9 +205,26 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
 
       this.publishSubscriptionPendingApproval(claimed, payment);
 
+      void this.telegram.notifyPayment({
+        subscriptionId: claimed.id,
+        userId: claimed.userId,
+        paymentId: payment.id,
+        amount: payment.amount,
+        currency: payment.currency,
+        planName: claimed.tier,
+        receipt:
+          receipt && validatedReceipt
+            ? {
+                buffer: receipt.buffer,
+                mimetype: validatedReceipt.mimetype,
+                filename: `receipt.${validatedReceipt.extension}`,
+              }
+            : undefined,
+      });
+
       return { subscription: claimed, payment };
     } catch (error) {
-      // Undo the claim so the user can submit again; best effort.
+
       await this.subscriptionRepository
         .transitionSubscriptionStatus(claimed, {
           status: 'DRAFT',
@@ -424,8 +437,6 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     now: Date,
   ): Promise<void> {
     try {
-      // Atomic: expire only if the subscription is STILL pending. If an admin
-      // approved or rejected it in the meantime, leave everything untouched.
       const pending = await this.subscriptionRepository.findSubscriptionById(
         payment.subscriptionId,
       );
@@ -439,8 +450,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
         return;
       }
 
-      // These two writes touch the same payment document sequentially -
-      // running them concurrently risks one overwriting the other's field.
+
       await this.paymentRepository.updatePaymentStatus(payment.id, 'FAILED');
       await this.paymentRepository.updateBillingState(payment.id, 'TIMEOUT');
       await this.invalidateCache(payment.subscriptionId);
@@ -522,7 +532,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     return subscription;
   }
 
-  /** Best effort: the write already committed, a Redis hiccup must not fail the request. */
+
   private async invalidateCache(id: string): Promise<void> {
     try {
       await this.redisService.del(this.subscriptionCacheKey(id));

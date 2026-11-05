@@ -25,7 +25,7 @@ import type { UploadableFile } from '../utils/s3Utils';
 import { PaymentService } from '../service';
 import { AuthUser } from '../graphql/context/authUserContext';
 import { MAX_RECEIPT_BYTES } from '../utils/receiptValidation';
-import { TelegramService } from '../service/telegrambot';
+
 
 const AUTHORIZATION_HEADER = {
   name: 'authorization',
@@ -41,7 +41,6 @@ export class PaymentController {
 
 constructor(
   private readonly paymentService: PaymentService,
-  private readonly telegramService: TelegramService,
 ) {}
 
   @Post(':subscriptionId/payment')
@@ -100,29 +99,6 @@ constructor(
       // CHANGED: fixes the red line. Cast through `unknown` first so
       // TypeScript accepts the conversion.
       const info = (result ?? {}) as unknown as Record<string, unknown>;
-
-      void this.telegramService
-        .notifyPayment({
-          subscriptionId,
-          userId: user.id,
-          // field names are guesses; adjust after the log above
-          paymentId: info.id || info._id ? String(info.id ?? info._id) : undefined,
-          amount: info.amount as number | string | undefined,
-          // pass the uploaded file so the admin can view the receipt
-          receipt: receipt
-            ? {
-                buffer: receipt.buffer,
-                mimetype: receipt.mimetype,
-                filename: receipt.originalname ?? 'receipt',
-              }
-            : undefined,
-        })
-        .catch((err) =>
-          this.logger.error(
-            `Telegram notify failed subscriptionId=${subscriptionId}: ${errorMessage(err)}`,
-            errorStack(err),
-          ),
-        );
 
       return successResponse(
         result,
