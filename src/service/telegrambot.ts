@@ -17,6 +17,13 @@ const REJECT_REASONS: Record<string, string> = {
   '4': 'SUSPECTED_FRAUD',
 };
 
+
+const OPTIONAL_ADMIN_HEADERS: Record<string, string> = {
+  'service-code': 'ADMIN_SERVICE_CODE',
+  'user-context': 'ADMIN_USER_CONTEXT',
+  'x-publishable-api-key': 'ADMIN_PUBLISHABLE_API_KEY',
+};
+
 @Injectable()
 export class TelegramService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(TelegramService.name);
@@ -25,6 +32,12 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
   private readonly adminIds: string[];
   private readonly processing = new Set<string>();
 
+
+  private readonly chatId?: string;
+  private readonly threadId?: string;
+  private readonly pollingEnabled: boolean;
+  private launched = false;
+
   constructor(private readonly config: ConfigService) {
     this.token = config.getOrThrow<string>('TELEGRAM_BOT_TOKEN');
     this.adminIds = config
@@ -32,6 +45,11 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
       .split(',')
       .map((id) => id.trim())
       .filter(Boolean);
+
+    this.chatId = config.get<string>('TELEGRAM_CHAT_ID')?.trim() || undefined;
+    this.threadId = config.get<string>('TELEGRAM_MESSAGE_THREAD_ID')?.trim() || undefined;
+    this.pollingEnabled = config.get<string>('TELEGRAM_POLLING', 'true') !== 'false';
+
     this.bot = new Telegraf(this.token);
   }
 
@@ -49,12 +67,18 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
 
     this.bot.action(/^back:(.+)$/, (ctx) => this.showMainButtons(ctx, ctx.match[1]));
 
-    this.bot.launch().catch((err) => this.logger.error('Bot failed to start', err));
-    this.logger.log('Telegram bot started');
+
+    if (this.pollingEnabled) {
+      this.bot.launch().catch((err) => this.logger.error('Bot failed to start', err));
+      this.launched = true;
+      this.logger.log('Telegram bot started (polling)');
+    } else {
+      this.logger.log('Telegram polling disabled: send-only mode (buttons will not work here)');
+    }
   }
 
   onModuleDestroy() {
-    this.bot.stop('shutdown');
+    if (this.launched) this.bot.stop('shutdown');
   }
 
   private isAdmin(ctx: Context): boolean {
@@ -100,6 +124,23 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+
+  private adminHeaders(): Record<string, string> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      microservice_admin_token: this.config
+        .getOrThrow<string>('MICROSERVICE_ADMIN_TOKEN')
+        .trim(),
+    };
+
+    for (const [header, envName] of Object.entries(OPTIONAL_ADMIN_HEADERS)) {
+      const value = this.config.get<string>(envName)?.trim();
+      if (value) headers[header] = value;
+    }
+
+    return headers;
+  }
+
   private async handleDecision(
     ctx: Context,
     action: 'approve' | 'reject',
@@ -125,12 +166,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
 
       const res = await fetch(url, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-publishable-api-key': this.config.getOrThrow<string>('ADMIN_PUBLISHABLE_API_KEY'),
-          'service-code': this.config.getOrThrow<string>('ADMIN_SERVICE_CODE'),
-          'user-context': this.config.getOrThrow<string>('ADMIN_USER_CONTEXT'),
-        },
+        headers: this.adminHeaders(),
         body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error(`API ${res.status}: ${await res.text()}`);
@@ -143,7 +179,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
       const finalText = `${original}\n\n${verdict} by ${adminName}`;
 
       if (msg?.caption !== undefined) {
-        await ctx.editMessageCaption(finalText); 
+        await ctx.editMessageCaption(finalText);
       } else {
         await ctx.editMessageText(finalText);
       }
@@ -163,7 +199,6 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-
   async notifyPayment(n: PaymentNotice) {
     const text = [
       '💰 New payment submitted',
@@ -177,11 +212,17 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
 
     const replyMarkup = this.mainKeyboard(n.subscriptionId);
 
-    for (const adminId of this.adminIds) {
+    // Send to the group topic if configured, otherwise DM each admin
+    const targets: { chatId: string; threadId?: string }[] = this.chatId
+      ? [{ chatId: this.chatId, threadId: this.threadId }]
+      : this.adminIds.map((id) => ({ chatId: id }));
+
+    for (const t of targets) {
       try {
         if (n.receipt) {
           const form = new FormData();
-          form.append('chat_id', adminId);
+          form.append('chat_id', t.chatId);
+          if (t.threadId) form.append('message_thread_id', t.threadId);
           form.append('caption', text);
           form.append('reply_markup', JSON.stringify(replyMarkup));
           form.append(
@@ -193,12 +234,17 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
         } else {
           await this.call(
             'sendMessage',
-            JSON.stringify({ chat_id: adminId, text, reply_markup: replyMarkup }),
+            JSON.stringify({
+              chat_id: t.chatId,
+              ...(t.threadId ? { message_thread_id: Number(t.threadId) } : {}),
+              text,
+              reply_markup: replyMarkup,
+            }),
             { 'Content-Type': 'application/json' },
           );
         }
       } catch (err) {
-        this.logger.warn(`Could not message admin ${adminId}: ${(err as Error).message}`);
+        this.logger.warn(`Could not message ${t.chatId}: ${(err as Error).message}`);
       }
     }
   }
