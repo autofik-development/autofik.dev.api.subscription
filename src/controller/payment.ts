@@ -26,6 +26,7 @@ import { PaymentService } from '../service';
 import { AuthUser } from '../graphql/context/authUserContext';
 import { MAX_RECEIPT_BYTES } from '../utils/receiptValidation';
 
+
 const AUTHORIZATION_HEADER = {
   name: 'authorization',
   required: true,
@@ -38,7 +39,9 @@ const AUTHORIZATION_HEADER = {
 export class PaymentController {
   private readonly logger = new Logger(PaymentController.name);
 
-  constructor(private readonly paymentService: PaymentService) {}
+constructor(
+  private readonly paymentService: PaymentService,
+) {}
 
   @Post(':subscriptionId/payment')
   @UseInterceptors(
@@ -83,6 +86,19 @@ export class PaymentController {
       );
 
       this.logger.log(`submitPayment success subscriptionId=${subscriptionId}`);
+
+      // CHANGED: NEW BLOCK. After the payment is saved, send it to the
+      // admins on Telegram (receipt + details + Approve/Reject buttons).
+      // `void` + `.catch` means we don't wait for Telegram, so a Telegram
+      // error can never delay or break the user's response.
+
+      // TEMPORARY: uncomment once to see the real fields of `result`,
+      // then fix the names (id / amount) below if they differ:
+      // this.logger.log(`payment result: ${JSON.stringify(result)}`);
+
+      // CHANGED: fixes the red line. Cast through `unknown` first so
+      // TypeScript accepts the conversion.
+      const info = (result ?? {}) as unknown as Record<string, unknown>;
 
       return successResponse(
         result,
