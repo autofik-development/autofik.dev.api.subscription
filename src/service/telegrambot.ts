@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-
+import { telegramConfig } from '../config/telegramConfig';
 export interface PaymentNotice {
   subscriptionId: string;
   userId?: string;
@@ -17,19 +16,20 @@ export class TelegramService {
   private readonly logger = new Logger(TelegramService.name);
   private readonly token?: string;
   private readonly chatId?: string;
-  private readonly threadId?: string;
+  private readonly threadId?: number;   
 
-  constructor(config: ConfigService) {
-    this.token = config.get<string>('TELEGRAM_BOT_TOKEN')?.trim() || undefined;
-    this.chatId = config.get<string>('TELEGRAM_CHAT_ID')?.trim() || undefined;
-    this.threadId = config.get<string>('TELEGRAM_MESSAGE_THREAD_ID')?.trim() || undefined;
+  constructor() {
+    const { botToken, chatId, threadId } = telegramConfig();
+    this.token = botToken;
+    this.chatId = chatId;
+    this.threadId = threadId;
 
     if (!this.token || !this.chatId) {
       this.logger.warn('TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set: notifications disabled');
     }
   }
 
-  /** Never throws, so a Telegram problem can't break the payment request. */
+
   async notifyPayment(n: PaymentNotice): Promise<void> {
     if (!this.token || !this.chatId) return;
 
@@ -50,7 +50,7 @@ export class TelegramService {
         const isImage = n.receipt.mimetype.startsWith('image/');
         const form = new FormData();
         form.append('chat_id', this.chatId);
-        if (this.threadId) form.append('message_thread_id', this.threadId);
+        if (this.threadId) form.append('message_thread_id', String(this.threadId));
         form.append('caption', text);
         form.append(
           isImage ? 'photo' : 'document',
