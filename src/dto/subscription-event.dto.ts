@@ -8,7 +8,8 @@ export type SubscriptionEventType =
   | 'subscription.renewed'
   | 'subscription.plan_changed'
   | 'subscription.cancelled'
-  | 'subscription.expired';
+  | 'subscription.expired'
+  | 'billing.tokens_consumed';
 
 export class SubscriptionApprovedEventDto {
   eventType: Extract<SubscriptionEventType, 'subscription.approved'>;
@@ -65,4 +66,22 @@ export class SubscriptionExpiredEventDto {
   userId: string;
   state: SubscriptionState;
   expiredAt: string;
+}
+
+/**
+ * Fired by Billing after it cut one token for a completed job (SOS, later
+ * booking). Billing owns the balance: overwrite Subscription's tokenBalance
+ * with `tokenBalance` (absolute, after the cut), never subtract `consumed`.
+ */
+export class TokensConsumedEventDto {
+  eventType: Extract<SubscriptionEventType, 'billing.tokens_consumed'>;
+  eventId: string;
+  userId: string;
+  subscriptionId: string;
+  billingId: string;
+  /** The caller's job id; unique per cut. */
+  requestId: string;
+  consumed: number;
+  tokenBalance: number;
+  consumedAt: string;
 }

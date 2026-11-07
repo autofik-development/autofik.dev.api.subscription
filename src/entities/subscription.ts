@@ -49,6 +49,14 @@ export class SubscriptionEntity {
   @Column({ nullable: true })
   tokenBalance?: number;
 
+  /** When Billing computed the stored tokenBalance (cut time or approval time). */
+  @Column({ nullable: true })
+  tokenBalanceAt?: Date;
+
+  /** The billing whose cut set tokenBalance; null after a renewal / plan change. */
+  @Column({ nullable: true })
+  tokenBalanceBillingId?: string | null;
+
   @Column({ nullable: true })
   rejectionReason?: RejectionReason;
 

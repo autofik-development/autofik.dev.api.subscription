@@ -192,6 +192,14 @@ export class SubscriptionRepository {
     );
   }
 
+  /**
+   * Writes only the event's own fields ($set), never a stale copy of the whole
+   * row, so a token cut synced at the same moment is not undone.
+   *
+   * `tokenBalanceAt` is when Billing computed `tokenBalance` (the approval
+   * time). The balance is skipped when a cut synced after that time already
+   * stored a newer one.
+   */
   async updateFromBillingEvent(
     id: string,
     input: {
@@ -201,16 +209,85 @@ export class SubscriptionRepository {
       state?: SubscriptionState;
       expAt?: Date;
       tokenBalance?: number;
+      tokenBalanceAt?: Date;
     },
   ): Promise<SubscriptionDto | undefined> {
-    const subscription = await this.findSubscriptionEntityById(id);
-    if (!subscription) {
+    const { tokenBalance, tokenBalanceAt, ...fields } = input;
+    const now = new Date();
+    const changes = Object.fromEntries(
+      Object.entries({ ...fields, updatedAt: now }).filter(
+        ([, value]) => value !== undefined,
+      ),
+    );
+
+    const result = await this.subscriptionRepository.updateOne(
+      { _id: this.toObjectId(id) },
+      { $set: changes },
+    );
+    if (!result.matchedCount) {
       return undefined;
     }
 
-    const updated = this.subscriptionRepository.merge(subscription, input);
-    const saved = await this.subscriptionRepository.save(updated);
-    return this.toSubscription(saved);
+    if (tokenBalance !== undefined) {
+      const at = tokenBalanceAt ?? now;
+      await this.subscriptionRepository.updateOne(
+        {
+          _id: this.toObjectId(id),
+          $or: [{ tokenBalanceAt: null }, { tokenBalanceAt: { $lte: at } }],
+        },
+        {
+          // A new billing period: later cuts compare with it by time only.
+          $set: {
+            tokenBalance,
+            tokenBalanceAt: at,
+            tokenBalanceBillingId: null,
+          },
+        },
+      );
+    }
+
+    return this.findSubscriptionById(id);
+  }
+
+  /**
+   * Mirrors Billing's balance after one token cut, keeping only the newest
+   * value. RabbitMQ does not keep order, so a later cut can arrive first:
+   * - same billing: the balance only goes down, so a lower balance is newer
+   *   (exact, even across billing instances whose clocks differ);
+   * - another billing, or after a renewal: the later `at` wins.
+   * Single-field write, like setSubscriptionTransactionHash: it never touches
+   * status/state. Returns false when the stored balance is newer (skipped).
+   */
+  async setTokenBalance(
+    id: string,
+    input: { tokenBalance: number; billingId: string; at: Date },
+  ): Promise<boolean> {
+    const result = await this.subscriptionRepository.updateOne(
+      {
+        _id: this.toObjectId(id),
+        $or: [
+          { tokenBalanceAt: null },
+          {
+            tokenBalanceBillingId: input.billingId,
+            tokenBalance: { $gt: input.tokenBalance },
+          },
+          {
+            tokenBalanceBillingId: { $ne: input.billingId },
+            tokenBalanceAt: { $lt: input.at },
+          },
+        ],
+      },
+      {
+        $set: {
+          tokenBalance: input.tokenBalance,
+          tokenBalanceAt: input.at,
+          tokenBalanceBillingId: input.billingId,
+          updatedAt: new Date(),
+        },
+      },
+    );
+
+    return result.matchedCount > 0;
   }
 
   async findSubscriptionsByStatus(
