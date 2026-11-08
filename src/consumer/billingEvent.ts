@@ -5,6 +5,7 @@ import {
   SubscriptionDto,
   SubscriptionEventType,
   SubscriptionExpiredEventDto,
+  TokensConsumedEventDto,
 } from '../dto';
 import { PlanTier } from '../enum';
 import { ProcessedBillingEventRepository } from '../repository/billingEvent';
@@ -46,7 +47,8 @@ type SubscriptionPlanChangedEvent = Omit<
 type InboundBillingEvent =
   | SubscriptionRenewedEvent
   | SubscriptionPlanChangedEvent
-  | SubscriptionExpiredEventDto;
+  | SubscriptionExpiredEventDto
+  | TokensConsumedEventDto;
 
 /** Thrown for a malformed event: the message is nacked, no state changes. */
 class InvalidBillingEventError extends Error {
@@ -125,6 +127,9 @@ export class BillingEventConsumer implements OnModuleInit {
       case 'subscription.expired':
         await this.handleExpired(event);
         return;
+      case 'billing.tokens_consumed':
+        await this.handleTokensConsumed(event);
+        return;
       default:
         this.logger.debug(
           `Ignoring unhandled eventType: ${String((event as { eventType: unknown }).eventType)}`,
@@ -145,7 +150,13 @@ export class BillingEventConsumer implements OnModuleInit {
 
       return this.subscriptionRepository.updateFromBillingEvent(
         event.subscriptionId,
-        { status: 'ACTIVE', state: 'APPROVED', expAt, tokenBalance },
+        {
+          status: 'ACTIVE',
+          state: 'APPROVED',
+          expAt,
+          tokenBalance,
+          tokenBalanceAt: this.optionalDate(event.approvedAt),
+        },
       );
     });
   }
@@ -185,6 +196,7 @@ export class BillingEventConsumer implements OnModuleInit {
           state: 'APPROVED',
           expAt,
           tokenBalance,
+          tokenBalanceAt: this.optionalDate(event.approvedAt),
         },
       );
     });
@@ -201,6 +213,41 @@ export class BillingEventConsumer implements OnModuleInit {
         state: 'EXPIRED',
       }),
     );
+  }
+
+  /**
+   * Billing cut one token: copy its new balance. Only the balance changes,
+   * never status or state, so this skips canBeActivated and cannot undo an
+   * approve or expire running at the same time.
+   */
+  private async handleTokensConsumed(
+    event: TokensConsumedEventDto,
+  ): Promise<void> {
+    this.requireIdentifiers(event);
+    this.requireObjectId(event.billingId, 'billingId');
+    const tokenBalance = this.requireTokenBalance(event.tokenBalance);
+    const at = this.requireDate(event.consumedAt, 'consumedAt');
+
+    await this.applyOnce(event, async () => {
+      const current = await this.subscriptionRepository.findSubscriptionById(
+        event.subscriptionId,
+      );
+      if (!current) {
+        return undefined;
+      }
+
+      const applied = await this.subscriptionRepository.setTokenBalance(
+        event.subscriptionId,
+        { tokenBalance, billingId: event.billingId, at },
+      );
+      if (!applied) {
+        this.logger.warn(
+          `Ignoring stale ${event.eventType} event ${event.eventId}: subscription ${current.id} already has a newer token balance`,
+        );
+      }
+
+      return current;
+    });
   }
 
   /**
@@ -276,12 +323,13 @@ export class BillingEventConsumer implements OnModuleInit {
     if (typeof event.eventId !== 'string' || event.eventId.trim().length === 0) {
       throw new InvalidBillingEventError('eventId must be a non-empty string');
     }
-    if (
-      typeof event.subscriptionId !== 'string' ||
-      !OBJECT_ID_PATTERN.test(event.subscriptionId)
-    ) {
+    this.requireObjectId(event.subscriptionId, 'subscriptionId');
+  }
+
+  private requireObjectId(value: unknown, field: string): void {
+    if (typeof value !== 'string' || !OBJECT_ID_PATTERN.test(value)) {
       throw new InvalidBillingEventError(
-        'subscriptionId must be a 24-character hex string',
+        `${field} must be a 24-character hex string`,
       );
     }
   }
@@ -297,6 +345,25 @@ export class BillingEventConsumer implements OnModuleInit {
     }
 
     return date;
+  }
+
+  /** Undefined for a missing or unparsable date (the caller falls back). */
+  private optionalDate(value: unknown): Date | undefined {
+    const date =
+      typeof value === 'string' || typeof value === 'number'
+        ? new Date(value)
+        : undefined;
+
+    return date && !Number.isNaN(date.getTime()) ? date : undefined;
+  }
+
+  private requireTokenBalance(value: unknown): number {
+    const tokenBalance = this.optionalTokenBalance(value);
+    if (tokenBalance === undefined) {
+      throw new InvalidBillingEventError('tokenBalance is required');
+    }
+
+    return tokenBalance;
   }
 
   private optionalTokenBalance(value: unknown): number | undefined {

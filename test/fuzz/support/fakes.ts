@@ -176,6 +176,12 @@ function matchesCondition(actual: unknown, condition: unknown): boolean {
 
 function matches(doc: Doc, where: Doc): boolean {
   return Object.entries(where).every(([field, condition]) => {
+    if (field === '$or') {
+      return (
+        Array.isArray(condition) &&
+        condition.some((branch) => matches(doc, branch as Doc))
+      );
+    }
     const key = field === '_id' ? 'id' : field;
     return matchesCondition(doc[key], condition);
   });

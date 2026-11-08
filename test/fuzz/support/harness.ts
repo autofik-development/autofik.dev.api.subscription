@@ -33,6 +33,7 @@ import { GlobalExceptionFilter } from '../../../src/utils/exceptionFilter';
 import { OneSignalService } from '../../../src/utils/oneSignalUtils';
 import { RabbitMQService } from '../../../src/utils/rabbitmqUtils';
 import { RedisService } from '../../../src/utils/redisUtils';
+import { TelegramService } from '../../../src/service/telegrambot';
 import { S3Service } from '../../../src/utils/s3Utils';
 import {
   FakeOneSignal,
@@ -318,6 +319,11 @@ export async function createHarness(): Promise<Harness> {
     { provide: RabbitMQService, useValue: rabbit },
     { provide: S3Service, useValue: s3 },
     { provide: OneSignalService, useValue: oneSignal },
+    // Outbound admin alert on a new payment: never reach Telegram in a test.
+    {
+      provide: TelegramService,
+      useValue: { notifyPayment: () => Promise.resolve() },
+    },
   ];
 
   // Mirrors AppModule.configure(); see the wiring-parity spec.
