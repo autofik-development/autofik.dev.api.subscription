@@ -15,7 +15,6 @@ import {
 } from '../support/arbitraries';
 import { fcParams, scaled } from '../support/config';
 import {
-  SERVICE_CODE,
   USERS,
   authHeaders,
   createHarness,
@@ -60,7 +59,6 @@ describe('user-context resolution (MicroserviceTokenSdk) [unit fuzz]', () => {
       fc.property(stringArb(2000), (raw) => {
         const outcome = resolve({
           'user-context': raw,
-          'service-code': SERVICE_CODE,
         });
         if (outcome.ok) {
           // The only strings that may authenticate are JSON documents carrying
@@ -91,32 +89,12 @@ describe('user-context resolution (MicroserviceTokenSdk) [unit fuzz]', () => {
     ]) {
       const outcome = resolve({
         'user-context': value,
-        'service-code': SERVICE_CODE,
       });
       expect(outcome.ok).toBe(false);
       const error = (outcome as { error: HttpException }).error;
       expect(error).toBeInstanceOf(HttpException);
       expect(error.getStatus()).toBe(401);
     }
-  });
-
-  it('only accepts the exact service-code (case/space-insensitively)', () => {
-    fc.assert(
-      fc.property(fc.option(stringArb(60), { nil: undefined }), (code) => {
-        const outcome = resolve({
-          'user-context': validUserContext(USERS.mechanicA),
-          'service-code': code,
-        });
-        const shouldPass =
-          code !== undefined &&
-          code.trim().toLowerCase() === SERVICE_CODE.toLowerCase();
-        expect(outcome.ok).toBe(shouldPass);
-        if (!outcome.ok) {
-          expect((outcome.error as HttpException).getStatus()).toBe(403);
-        }
-      }),
-      fcParams({ numRuns: scaled(200) }),
-    );
   });
 
   it('identity always comes from user.uuid, never from the legacy userId field', () => {
@@ -126,7 +104,6 @@ describe('user-context resolution (MicroserviceTokenSdk) [unit fuzz]', () => {
         ctx.user.userId = legacyUserId;
         const outcome = resolve({
           'user-context': JSON.stringify(ctx),
-          'service-code': SERVICE_CODE,
         });
         expect(outcome.ok).toBe(true);
         expect((outcome as { user: { id: string } }).user.id).toBe(
@@ -143,7 +120,6 @@ describe('user-context resolution (MicroserviceTokenSdk) [unit fuzz]', () => {
         validUserContext(USERS.mechanicA),
         validUserContext(USERS.garage),
       ],
-      'service-code': SERVICE_CODE,
     });
     expect(outcome.ok).toBe(true);
     expect((outcome as { user: { id: string } }).user.id).toBe(
@@ -164,7 +140,6 @@ describe('user-context resolution (MicroserviceTokenSdk) [unit fuzz]', () => {
     (ctx.user as Record<string, unknown>)[field] = value;
     const outcome = resolve({
       'user-context': JSON.stringify(ctx),
-      'service-code': SERVICE_CODE,
     });
     expect(outcome.ok).toBe(false);
     expect([401, 403]).toContain(
@@ -178,7 +153,6 @@ describe('user-context resolution (MicroserviceTokenSdk) [unit fuzz]', () => {
     const user = sdk.resolveCurrentUser(
       fakeReq({
         'user-context': JSON.stringify(ctx),
-        'service-code': SERVICE_CODE,
       }),
       { requireProfileVerify: false },
     );
@@ -208,7 +182,6 @@ describe('user-context resolution (MicroserviceTokenSdk) [unit fuzz]', () => {
     const outcomeOf = (ctx: unknown) =>
       resolve({
         'user-context': JSON.stringify(ctx),
-        'service-code': SERVICE_CODE,
       });
 
     it('string-typed mutations of any field resolve safely or are rejected with 401/403', () => {
@@ -326,7 +299,6 @@ describe('identity at the HTTP boundary [integration fuzz]', () => {
         async ([method, path], raw) => {
           const res = await call(method, path, {
             'user-context': raw,
-            'service-code': SERVICE_CODE,
           });
           expect([401, 403]).toContain(res.status);
           const text = JSON.stringify(res.body);
@@ -423,7 +395,6 @@ describe('identity at the HTTP boundary [integration fuzz]', () => {
 
   it('POST /subscriptions allows otpVerify=true with profileVerify=false while other routes reject it with 403', async () => {
     const unverifiedProfileHeaders = {
-      'service-code': SERVICE_CODE,
       'x-publishable-api-key': 'pk_test',
       'user-context': JSON.stringify({
         user: {
@@ -468,21 +439,6 @@ describe('identity at the HTTP boundary [integration fuzz]', () => {
     ] as const) {
       const res = await call(method, path, unverifiedProfileHeaders);
       expect(res.status).toBe(401);
-    }
-  });
-
-  it('hostile service-code values are rejected with 403', async () => {
-    for (const code of HOSTILE_STRINGS.filter((s) =>
-      /^[\t\x20-\x7e]*$/.test(s),
-    )) {
-      if (code.trim().toLowerCase() === SERVICE_CODE.toLowerCase()) {
-        continue;
-      }
-      const res = await call('get', '/subscriptions/me', {
-        'user-context': validUserContext(USERS.mechanicA),
-        'service-code': code,
-      });
-      expect(res.status).toBe(403);
     }
   });
 
@@ -562,9 +518,7 @@ describe('identity at the HTTP boundary [integration fuzz]', () => {
   // KNOWN BUG B-02 (exploit): a user-context whose uuid is a Mongo operator
   // object is forwarded verbatim into find({ where: { userId } }), so the
   // query matches *every* user's subscriptions. Reachable only if the gateway
-  // is bypassed or forwards unvalidated claims; docker-compose publishes the
-  // service on :4040 and SERVICE_CODE is optional, so it is not network-
-  // isolated by construction.
+  // is bypassed or forwards unvalidated claims.
   it("[B-02] a forged operator uuid must not read another user's subscription", async () => {
     const created = await h
       .http()
@@ -577,7 +531,6 @@ describe('identity at the HTTP boundary [integration fuzz]', () => {
       .http()
       .get('/subscriptions/me')
       .set({
-        'service-code': SERVICE_CODE,
         'user-context': JSON.stringify({
           user: {
             uuid: { $ne: null },

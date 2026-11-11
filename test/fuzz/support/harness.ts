@@ -48,7 +48,6 @@ import {
 import { FUZZ } from './config';
 
 export const BILLING_QUEUE = 'subscription.billing-events';
-export const SERVICE_CODE = process.env.SERVICE_CODE as string;
 
 export interface TestUser {
   uuid: string;
@@ -82,7 +81,6 @@ export const validUserContext = (
 
 export const authHeaders = (user: TestUser): Record<string, string> => ({
   'user-context': validUserContext(user),
-  'service-code': SERVICE_CODE,
 });
 
 /** Smallest buffer the receipt validator accepts as a JPEG (magic bytes FF D8 FF). */
@@ -93,12 +91,11 @@ export const VALID_RECEIPT = Buffer.concat([
 
 /**
  * Headers the gateway sends on the /admin/* routes: the shared
- * microservice_admin_token and this service's service-code. An admin call
- * carries no user-context - there is no customer behind it.
+ * microservice_admin_token. An admin call carries no user-context -
+ * there is no customer behind it.
  */
 export const adminHeaders: Record<string, string> = {
   microservice_admin_token: String(process.env.MICROSERVICE_ADMIN_TOKEN),
-  'service-code': SERVICE_CODE,
 };
 
 /* --------------------------- Plan service stub ---------------------------- */

@@ -11,7 +11,6 @@ import { buildAppHeaderContext, type UserContext } from './appHeaderContext';
 type VerifiedClaims = NonNullable<UserContext['user']> & { uuid: string };
 
 const INVALID_TOKEN_STATUSES = ['unauth', 'expired', 'failed'];
-const EXPECTED_SERVICE_CODE = process.env.SERVICE_CODE;
 
 /**
  * Resolves the caller's identity from the user-context header the gateway
@@ -59,15 +58,8 @@ export class MicroserviceTokenSdk {
     req: Request,
     requireProfileVerify = true,
   ): VerifiedClaims {
-    const { userContext, serviceCode } = buildAppHeaderContext(req);
+    const { userContext } = buildAppHeaderContext(req);
     const user = userContext?.user;
-
-    if (
-      EXPECTED_SERVICE_CODE &&
-      serviceCode?.trim().toLowerCase() !== EXPECTED_SERVICE_CODE.toLowerCase()
-    ) {
-      throw new ForbiddenException('Request is not scoped to this service');
-    }
 
     // Claims arrive as arbitrary JSON. Anything that is not the expected
     // primitive type is rejected up front: a non-string uuid would otherwise
