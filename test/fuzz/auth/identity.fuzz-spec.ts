@@ -5,6 +5,7 @@ import { HttpException } from '@nestjs/common';
 import type { Request } from 'express';
 import fc from 'fast-check';
 import type { Test } from 'supertest';
+import { buildAppHeaderContext } from '../../../src/graphql/context/appHeaderContext';
 import { MicroserviceTokenSdk } from '../../../src/graphql/context/microserviceTokenSdk';
 import {
   HOSTILE_STRINGS,
@@ -54,6 +55,13 @@ const baseContext = () => ({
 });
 
 describe('user-context resolution (MicroserviceTokenSdk) [unit fuzz]', () => {
+  it('extracts serviceCode from context without requiring env variable', () => {
+    const ctx = buildAppHeaderContext(
+      fakeReq({ 'service-code': 'autofik-service' }),
+    );
+    expect(ctx.serviceCode).toBe('autofik-service');
+  });
+
   it('rejects every arbitrary-string user-context with 401/403, never a crash', () => {
     fc.assert(
       fc.property(stringArb(2000), (raw) => {

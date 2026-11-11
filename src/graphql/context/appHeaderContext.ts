@@ -14,6 +14,7 @@ export interface UserContext {
 }
 
 export interface AppHeaderContext {
+  serviceCode?: string;
   userContext?: UserContext;
   userAgent?: string;
   ipAddress?: string;
@@ -28,6 +29,7 @@ export interface AppHeaderContext {
  */
 export const buildAppHeaderContext = (req: Request): AppHeaderContext => {
   return {
+    serviceCode: headerValue(req.headers['service-code']),
     userContext: parseJsonHeader<UserContext>(req.headers['user-context']),
     userAgent: headerValue(req.headers['user-agent']),
     ipAddress:
