@@ -4,7 +4,6 @@
 // infrastructure.
 process.env.NODE_ENV = 'test';
 process.env.JAEGER_ENABLED = 'false';
-process.env.SERVICE_CODE = 'subscription-fuzz';
 // Admin routes (AdminTokenMiddleware) are exercised with a known secret.
 process.env.MICROSERVICE_ADMIN_TOKEN = 'subscription-fuzz-admin-token';
 // The plan service (super admin) is stubbed; these only shape the request.

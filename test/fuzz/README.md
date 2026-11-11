@@ -32,7 +32,7 @@ npm run test:fuzz:typecheck          # tsc over the fuzz suite (+ the src it imp
 | `FUZZ_REPLAY_PATH` (`--replay`) | – | fast-check `path` to replay one exact case. |
 | `FUZZ_SHOW_KNOWN_BUGS` (`--known-bugs`) | – | Run open `knownBug(...)` pins as plain tests (they fail and show the defect). |
 
-The test environment is fixed in [`support/env.ts`](support/env.ts) (`NODE_ENV=test`, tracing off, fake service code, a
+The test environment is fixed in [`support/env.ts`](support/env.ts) (`NODE_ENV=test`, tracing off, a
 timeout timer that never fires on its own). Telemetry is disabled, so no traces reach Jaeger.
 
 ### Why not `npm test`?
@@ -97,7 +97,7 @@ loopback HTTP the second request would only arrive in a later event-loop turn, a
 
 | Area | Target | Fuzz cases | Expected safety property |
 |---|---|---|---|
-| Auth | `user-context` header, SDK level (full Unicode) | arbitrary strings, 7 type-mutated fields, missing/empty/duplicate headers, session flags, service-code | Invalid identity rejected with 401/403; only a verified user resolves; id comes from `uuid` only |
+| Auth | `user-context` header, SDK level (full Unicode) | arbitrary strings, 7 type-mutated fields, missing/empty/duplicate headers, session flags | Invalid identity rejected with 401/403; only a verified user resolves; id comes from `uuid` only |
 | Auth | `user-context` over HTTP | header-safe hostile strings, path mutations (case, `/x/../`, `;`, encoded, query smuggling) | No route is reachable without identity; nothing echoed back |
 | Authorization | subscription / payment / transaction ids | own, foreign, random, malformed, over-long ids; intruder × resource | No cross-user read or write; state byte-identical afterwards |
 | HTTP input | 9 endpoints × body / path / query / header | hostile strings, wrong-typed JSON, `__proto__` keys, no body, wrong content-type, 2 MB and deeply nested bodies | Clean envelope, no 5xx, no stack leak, no prototype pollution |
@@ -247,7 +247,7 @@ written against the broken code, where they failed for exactly the stated reason
 
 ### Behaviour changes to be aware of (deploy notes)
 
-- **Admin routes now require a gateway-verified `user-context` with role `ADMIN`** (same service-code and session checks as users). The
+- **Admin routes now require a gateway-verified `user-context` with role `ADMIN`** (same session checks as users). The
   gateway must send that role for admin tooling, otherwise admins get 403. `adminId` in request bodies is ignored.
 - **`GET /transactions/:id` now needs a verified user and returns 403 for someone else's transaction.**
 - **Receipts**: JPEG, PNG, WebP, HEIC/HEIF or PDF up to 15 MB, typed by content (not by the declared MIME type); `receiptUrl`/`receiptKey` form fields are no longer accepted.

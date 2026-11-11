@@ -1,6 +1,7 @@
 import { createParamDecorator, type ExecutionContext } from '@nestjs/common';
 import type { Request } from 'express';
 import { type CurrentUserDto } from '../../dto';
+import { buildAppHeaderContext } from './appHeaderContext';
 
 /**
  * Reads the identity AuthMiddleware already resolved onto the request.
@@ -21,4 +22,12 @@ export const AuthUser = createParamDecorator(
 export const AdminId = createParamDecorator(
   (_: unknown, ctx: ExecutionContext): string | undefined =>
     ctx.switchToHttp().getRequest<Request>().currentAdminId,
+);
+
+/**
+ * Reads the service-code header from request context.
+ */
+export const ServiceCode = createParamDecorator(
+  (_: unknown, ctx: ExecutionContext): string | undefined =>
+    buildAppHeaderContext(ctx.switchToHttp().getRequest<Request>()).serviceCode,
 );
