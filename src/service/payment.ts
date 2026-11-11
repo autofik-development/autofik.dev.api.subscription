@@ -205,6 +205,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
 
       this.publishSubscriptionPendingApproval(claimed, payment);
 
+      //after usersubmit store in notifyPayment function and handover to telegramservice to send noti
       void this.telegram.notifyPayment({
         subscriptionId: claimed.id,
         userId: claimed.userId,

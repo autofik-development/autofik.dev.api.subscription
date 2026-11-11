@@ -29,7 +29,8 @@ export class TelegramService {
     }
   }
 
-
+  //main logic
+  //n can has field paymentnotice to store data
   async notifyPayment(n: PaymentNotice): Promise<void> {
     if (!this.token || !this.chatId) return;
 
@@ -42,9 +43,11 @@ export class TelegramService {
       `Subscription_ID: ${n.subscriptionId}`,
       n.paymentId ? `Payment_ID: ${n.paymentId}` : null,
     ]
+      //if the data null filter it(send nothing to telegram)
       .filter((line) => line !== null)
       .join('\n');
 
+    //image user store
     try {
       if (n.receipt) {
         const isImage = n.receipt.mimetype.startsWith('image/');
@@ -74,6 +77,7 @@ export class TelegramService {
     }
   }
 
+  //helper to test if the bot work or not
   private async call(method: string, body: BodyInit, headers?: Record<string, string>) {
     const res = await fetch(`https://api.telegram.org/bot${this.token}/${method}`, {
       method: 'POST',
