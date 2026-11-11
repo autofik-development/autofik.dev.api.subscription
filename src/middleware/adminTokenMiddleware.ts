@@ -15,6 +15,7 @@ export const ADMIN_TOKEN_HEADER = 'microservice_admin_token';
  * value is picked up without a restart.
  */
 @Injectable()
+
 export class AdminTokenMiddleware implements NestMiddleware {
   private readonly logger = new Logger(AdminTokenMiddleware.name);
 
