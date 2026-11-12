@@ -24,12 +24,14 @@ export class SubscriptionRepository {
     userRole: UserRole;
     planId: string;
     tier: PlanTier;
+    tokenBalance?: number;
   }): Promise<SubscriptionDto> {
     const subscription = this.subscriptionRepository.create({
       userId: input.userId,
       userRole: input.userRole,
       planId: input.planId,
       tier: input.tier,
+      tokenBalance: input.tokenBalance,
       status: 'DRAFT',
       state: 'CREATED',
     });
@@ -72,6 +74,7 @@ export class SubscriptionRepository {
     id: string,
     planId: string,
     tier: PlanTier,
+    tokenBalance?: number,
   ): Promise<SubscriptionDto | undefined> {
     const subscription = await this.findSubscriptionEntityById(id);
     if (!subscription) {
@@ -81,6 +84,7 @@ export class SubscriptionRepository {
     const updated = this.subscriptionRepository.merge(subscription, {
       planId,
       tier,
+      ...(tokenBalance !== undefined && { tokenBalance }),
     });
 
     const saved = await this.subscriptionRepository.save(updated);

@@ -76,6 +76,7 @@ export class SubscriptionService {
       userRole: user.role,
       planId: plan.id,
       tier: plan.tier,
+      tokenBalance: plan.tokenCredit,
     });
 
     const transaction =
@@ -139,6 +140,7 @@ export class SubscriptionService {
       subscriptionId,
       plan.id,
       plan.tier,
+      plan.tokenCredit,
     );
 
     if (!updated) {
