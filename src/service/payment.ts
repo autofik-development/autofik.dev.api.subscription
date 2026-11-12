@@ -213,6 +213,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
         amount: payment.amount,
         currency: payment.currency,
         planName: claimed.tier,
+        tokens: claimed.tokenBalance, 
         receipt:
           receipt && validatedReceipt
             ? {
