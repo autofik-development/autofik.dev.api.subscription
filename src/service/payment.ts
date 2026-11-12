@@ -9,7 +9,6 @@ import {
   Optional,
 } from '@nestjs/common';
 
-
 import { ObjectId } from 'mongodb';
 import { randomUUID } from 'crypto';
 import type { SubscriptionState, BillingState } from '../enum';
@@ -213,7 +212,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
         amount: payment.amount,
         currency: payment.currency,
         planName: claimed.tier,
-        tokens: claimed.tokenBalance, 
+        tokens: claimed.tokenBalance,
         receipt:
           receipt && validatedReceipt
             ? {
@@ -226,7 +225,6 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
 
       return { subscription: claimed, payment };
     } catch (error) {
-
       await this.subscriptionRepository
         .transitionSubscriptionStatus(claimed, {
           status: 'DRAFT',
@@ -295,6 +293,14 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
   ): Promise<PaymentTransactionDto | undefined> {
     return this.paymentRepository.findLatestPaymentForSubscription(
       subscriptionId,
+    );
+  }
+
+  async findLatestPaymentsForSubscriptions(
+    subscriptionIds: string[],
+  ): Promise<Map<string, PaymentTransactionDto>> {
+    return this.paymentRepository.findLatestPaymentsForSubscriptions(
+      subscriptionIds,
     );
   }
 
@@ -452,7 +458,6 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
         return;
       }
 
-
       await this.paymentRepository.updatePaymentStatus(payment.id, 'FAILED');
       await this.paymentRepository.updateBillingState(payment.id, 'TIMEOUT');
       await this.invalidateCache(payment.subscriptionId);
@@ -533,7 +538,6 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
 
     return subscription;
   }
-
 
   private async invalidateCache(id: string): Promise<void> {
     try {

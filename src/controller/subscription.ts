@@ -11,15 +11,19 @@ import {
 } from '@nestjs/common';
 import {
   ApiBody,
+  ApiExtraModels,
   ApiHeader,
+  ApiOkResponse,
   ApiOperation,
   ApiParam,
   ApiQuery,
   ApiTags,
+  getSchemaPath,
 } from '@nestjs/swagger';
 import { errorMessage, errorStack } from '../utils/errorUtils';
 import { successResponse } from '../utils/responseUtils';
 import {
+  AdminSubscriptionListItemDto,
   ChangeSubscriptionPlanDto,
   CreateSubscriptionDto,
   CurrentUserDto,
@@ -225,6 +229,24 @@ export class AdminSubscriptionController {
     name: 'status',
     required: false,
     enum: ['DRAFT', 'PENDING', 'ACTIVE', 'EXPIRED', 'CANCELLED', 'REJECTED'],
+  })
+  // The rows travel inside the successResponse envelope, so the envelope is
+  // described here with the row DTO as its `data` items.
+  @ApiExtraModels(AdminSubscriptionListItemDto)
+  @ApiOkResponse({
+    description:
+      'Newest first. Each row is a subscription plus, when available, its catalogue plan and latest payment.',
+    schema: {
+      properties: {
+        status: { type: 'string', example: 'success' },
+        message: { type: 'string' },
+        code: { type: 'string', example: 'ADMIN_SUBSCRIPTION_LIST_SUCCESS' },
+        data: {
+          type: 'array',
+          items: { $ref: getSchemaPath(AdminSubscriptionListItemDto) },
+        },
+      },
+    },
   })
   async findByStatus(@Query('status') status?: SubscriptionStatus) {
     this.logger.log(`findByStatus start status=${status ?? 'all'}`);

@@ -24,6 +24,19 @@ import {
 } from '../support/harness';
 import { collectViolations } from '../support/invariants';
 
+/** Exactly `{ $in: ObjectId[] }`: a server-built id list, never caller input. */
+const isObjectIdIn = (value: unknown): boolean => {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const ids = (value as { $in?: unknown }).$in;
+  return (
+    Object.keys(value).length === 1 &&
+    Array.isArray(ids) &&
+    ids.every((id) => id instanceof ObjectId)
+  );
+};
+
 describe('wiring parity: the fuzz harness mirrors the real AppModule [integration fuzz]', () => {
   it('registers the same controllers', () => {
     const real = Reflect.getMetadata('controllers', AppModule) as unknown[];
@@ -97,8 +110,13 @@ describe('Mongo query semantics under hostile input [integration fuzz]', () => {
           typeof value !== 'object' ||
           value instanceof ObjectId ||
           value instanceof Date;
-        // the only legitimate operator query: the timeout checker's deadline filter
-        const allowed = repo === 'payments' && field === 'approvalDeadline';
+        // the only legitimate operator queries: the timeout checker's deadline
+        // filter, and the admin list's latest-payment lookup, whose $in holds
+        // only ObjectIds built from the listed subscriptions' own ids
+        const allowed =
+          repo === 'payments' &&
+          (field === 'approvalDeadline' ||
+            (field === 'subscriptionId' && isObjectIdIn(value)));
         if (!inert && !allowed) {
           bad.push(`${repo}.${field}=${JSON.stringify(value)}`);
         }
