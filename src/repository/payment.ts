@@ -67,6 +67,38 @@ export class PaymentRepository {
     return latest ? this.toPayment(latest) : undefined;
   }
 
+  /**
+   * findLatestPaymentForSubscription for a whole admin list in ONE query
+   * instead of one per row; "latest" means the same: the newest createdAt.
+   * Keyed by subscription id in toHexString() form, as SubscriptionDto.id is.
+   */
+  async findLatestPaymentsForSubscriptions(
+    subscriptionIds: string[],
+  ): Promise<Map<string, PaymentTransactionDto>> {
+    const latest = new Map<string, PaymentTransactionDto>();
+    const objectIds = subscriptionIds
+      .filter((id) => ObjectId.isValid(id))
+      .map((id) => this.toObjectId(id));
+    if (objectIds.length === 0) {
+      return latest;
+    }
+
+    const payments = await this.paymentRepository.find({
+      where: { subscriptionId: { $in: objectIds } as unknown as ObjectId },
+      order: { createdAt: 'DESC' },
+    });
+
+    // Newest first, so the first payment seen for a subscription is its latest.
+    for (const payment of payments) {
+      const subscriptionId = payment.subscriptionId.toHexString();
+      if (!latest.has(subscriptionId)) {
+        latest.set(subscriptionId, this.toPayment(payment));
+      }
+    }
+
+    return latest;
+  }
+
   async updatePaymentStatus(
     id: string,
     status: PaymentStatus,

@@ -1,4 +1,3 @@
-
 import {
   BadRequestException,
   ForbiddenException,
@@ -9,6 +8,7 @@ import {
 import { randomUUID } from 'crypto';
 import { ObjectId } from 'mongodb';
 import {
+  AdminSubscriptionListItemDto,
   ChangeSubscriptionPlanDto,
   CreateSubscriptionDto,
   CurrentUserDto,
@@ -184,8 +184,37 @@ export class SubscriptionService {
 
   async listAdminSubscriptions(
     status?: SubscriptionDto['status'],
-  ): Promise<SubscriptionDto[]> {
-    return this.subscriptionRepository.findSubscriptionsByStatus(status);
+  ): Promise<AdminSubscriptionListItemDto[]> {
+    const subscriptions =
+      await this.subscriptionRepository.findSubscriptionsByStatus(status);
+    if (subscriptions.length === 0) {
+      return subscriptions;
+    }
+
+    // One catalogue read and one payment query for the whole list, never one
+    // per row. Unlike the plans, a failed payment lookup fails the list:
+    // showing a submitted payment as "none" would mislead the reviewing admin.
+    const [planIndex, payments] = await Promise.all([
+      this.indexPlanCatalogue(),
+      this.paymentService.findLatestPaymentsForSubscriptions(
+        subscriptions.map((subscription) => subscription.id),
+      ),
+    ]);
+
+    return subscriptions.map((subscription) => {
+      // getPlan's lookup: the trimmed plan id, where an empty one never matches.
+      const planId = subscription.planId.trim();
+      const plan = planId ? planIndex?.get(planId) : undefined;
+      const payment = payments.get(subscription.id);
+
+      // Keys are only ever added, and only when there is a value: the billing
+      // gateway relays this JSON raw (see AdminSubscriptionListItemDto).
+      return {
+        ...subscription,
+        ...(plan && { plan }),
+        ...(payment && { payment }),
+      };
+    });
   }
 
   async getAdminSubscriptionDetail(
@@ -433,6 +462,39 @@ export class SubscriptionService {
       );
 
     await this.invalidateCache(decided.id);
+  }
+
+  /**
+   * The plan catalogue indexed by id, key and slug for the admin list.
+   * PlanService.getPlan takes the first plan in catalogue order whose id, key
+   * or slug matches, so a value two plans share keeps the earlier plan here too.
+   *
+   * Best effort: the list worked without plans before and must keep working
+   * while the plan service is down, so a failure only drops the plans.
+   */
+  private async indexPlanCatalogue(): Promise<
+    Map<string, PlanDto> | undefined
+  > {
+    let plans: PlanDto[];
+    try {
+      plans = await this.planService.getPlans(undefined);
+    } catch (error) {
+      this.logger.warn(
+        `Listing subscriptions without plans; the plan catalogue is unavailable: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return undefined;
+    }
+
+    const index = new Map<string, PlanDto>();
+    for (const plan of plans) {
+      for (const value of [plan.id, plan.key, plan.slug]) {
+        if (typeof value === 'string' && !index.has(value)) {
+          index.set(value, plan);
+        }
+      }
+    }
+
+    return index;
   }
 
   private async getOwnedSubscription(

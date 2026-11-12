@@ -1,6 +1,7 @@
 export * from './current-user.dto';
 export * from './plan.dto';
 export * from './subscription.dto';
+export * from './admin-subscription-list-item.dto';
 export * from './create-subscription.dto';
 export * from './change-subscription-plan.dto';
 export * from './reject-subscription.dto';
