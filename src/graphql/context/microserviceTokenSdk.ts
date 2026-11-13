@@ -17,9 +17,19 @@ const INVALID_TOKEN_STATUSES = ['unauth', 'expired', 'failed'];
  * sets on every request it proxies here, instead of accepting userId/role
  * from the client. The gateway only sets this header after its own
  * UserVerificationUnaryInterceptor has already verified the caller's bearer
- * token (otp/profile verified, session active, not logged out), so a
+ * token against SSO (session active, not logged out, otp verified), so a
  * present, well-formed header is trusted; a missing or malformed one means
  * either the gateway is misconfigured or a caller is bypassing it entirely.
+ *
+ * Which SSO endpoint the gateway asks decides what profileVerify means:
+ * - POST /subscriptions: verify-token, which carries no profileVerify. The
+ *   gateway then sends profileVerify: true, so a customer can subscribe
+ *   before the profile is verified (requireProfileVerify: false here).
+ * - every other route: verify-profile, where profileVerify must be true.
+ *
+ * role is SSO's, else "user" (mapped to CUSTOM below); TokenStatus is SSO's,
+ * else "success". The customer gateway serves no admin routes and never
+ * vouches for an admin: /admin/* is guarded by AdminTokenMiddleware instead.
  */
 @Injectable()
 export class MicroserviceTokenSdk {
@@ -37,9 +47,10 @@ export class MicroserviceTokenSdk {
   }
 
   /**
-   * Admin routes: the same gateway-verified identity checks as users, plus
-   * the ADMIN role. The admin id is always the verified uuid, never anything
-   * the client put in a request body.
+   * Admin identity from user-context: the same checks as users, plus the
+   * ADMIN role. Not wired to any route today - the customer billing gateway
+   * dropped its admin routes and never sends role ADMIN, and /admin/* uses
+   * AdminTokenMiddleware (shared secret, no caller identity).
    */
   resolveAdminId(req: Request): string {
     const user = this.verifiedClaims(req);

@@ -2,13 +2,17 @@ import { HttpStatus, Injectable, Logger, NestMiddleware } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { timingSafeEqual } from 'crypto';
 
-/** Header the admin gateway (and the billing gateway on its behalf) sends. */
+/**
+ * Header the admin gateway sends. The customer billing gateway no longer
+ * does: it dropped its admin routes and does not read
+ * MICROSERVICE_ADMIN_TOKEN.
+ */
 export const ADMIN_TOKEN_HEADER = 'microservice_admin_token';
 
 /**
  * Admin-only routes: the caller must present microservice_admin_token equal to
- * MICROSERVICE_ADMIN_TOKEN - the same shared secret SSO and the gateways use.
- * There is no caller identity on these routes, so user-context is not read.
+ * MICROSERVICE_ADMIN_TOKEN - the same shared secret SSO and the admin gateway
+ * use. There is no caller identity on these routes, so user-context is not read.
  *
  * Unset MICROSERVICE_ADMIN_TOKEN refuses every request: a service missing the
  * secret must not leave its admin routes open. Read per request so a rotated

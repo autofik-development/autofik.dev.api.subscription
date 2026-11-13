@@ -116,5 +116,5 @@ db.createUser({
 
 curl -X POST http://localhost:4040/subscriptions \
   -H "Content-Type: application/json" \
-  -H 'user-context: {"user":{"uuid":"11111111-1111-4111-8111-111111111111","role":"MECHANIC","otpVerify":true,"profileVerify":true,"tokenStatus":"active","isLogout":false}}' \
+  -H 'user-context: {"user":{"uuid":"11111111-1111-4111-8111-111111111111","userId":"37091571","role":"user","otpVerify":true,"profileVerify":true,"TokenStatus":"success","isLogout":false}}' \
   -d '{"planId":"xxxxxxxxxx"}'
