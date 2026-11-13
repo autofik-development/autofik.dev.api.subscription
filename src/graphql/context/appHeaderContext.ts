@@ -22,10 +22,18 @@ export interface AppHeaderContext {
 }
 
 /**
- * Reads the request context the internal billing gateway attaches to every
- * request it proxies here - most importantly userContext, which carries the
- * identity the gateway already verified. This is the only place userId/role
- * are ever read from; nothing here ever looks at the request body.
+ * Reads the request context the billing gateway attaches to every request it
+ * proxies here for a verified caller - most importantly userContext, which
+ * carries the identity the gateway already verified against SSO:
+ *
+ *   {"user":{"uuid":"<account uuid>","userId":"<8-digit id, when SSO has one>",
+ *    "role":"user","deviceId":"<when known>","otpVerify":true,
+ *    "profileVerify":true,"TokenStatus":"success","isLogout":false}}
+ *
+ * (userContextUser in the gateway's internal/routes/proxy.go - TokenStatus
+ * has a capital T). The public plan routes and /health carry no userContext.
+ * This is the only place userId/role are ever read from; nothing here ever
+ * looks at the request body.
  */
 export const buildAppHeaderContext = (req: Request): AppHeaderContext => {
   return {

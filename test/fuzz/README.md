@@ -123,7 +123,7 @@ loopback HTTP the second request would only arrive in a later event-loop turn, a
 | `POST /subscriptions/:id/payment` | gateway, owner | multipart `receipt` (JPEG/PNG/WebP/HEIC/PDF, ≤ 15 MB) | DRAFT → PENDING (with receipt) | S3, Mongo, RabbitMQ |
 | `GET /subscriptions/payments/:id` | gateway, owner | – | none | Mongo |
 | `GET /admin/subscriptions[?status]`, `GET /admin/subscriptions/:id` | `microservice_admin_token` | – | none | Mongo, plan service |
-| `POST /admin/subscriptions/:id/approve` | `microservice_admin_token` | – (admin id = verified uuid) | PENDING → ACTIVE | Mongo, Redis, RabbitMQ, OneSignal |
+| `POST /admin/subscriptions/:id/approve` | `microservice_admin_token` | – (no admin id) | PENDING → ACTIVE | Mongo, Redis, RabbitMQ, OneSignal |
 | `POST /admin/subscriptions/:id/reject` | `microservice_admin_token` | `{reason}` | PENDING → REJECTED | same |
 | `GET /transactions/:id` | gateway, owner | – | none | Mongo |
 | `GET /health` | none | – | none | – |
@@ -247,8 +247,9 @@ written against the broken code, where they failed for exactly the stated reason
 
 ### Behaviour changes to be aware of (deploy notes)
 
-- **Admin routes now require a gateway-verified `user-context` with role `ADMIN`** (same session checks as users). The
-  gateway must send that role for admin tooling, otherwise admins get 403. `adminId` in request bodies is ignored.
+- **Admin routes require the `microservice_admin_token` header** equal to `MICROSERVICE_ADMIN_TOKEN` (see B-04), not a
+  `user-context`. The customer billing gateway no longer serves admin routes or sends that header, so they are reached
+  through the admin gateway only. `adminId` in request bodies is ignored, and `approvedBy` is not set.
 - **`GET /transactions/:id` now needs a verified user and returns 403 for someone else's transaction.**
 - **Receipts**: JPEG, PNG, WebP, HEIC/HEIF or PDF up to 15 MB, typed by content (not by the declared MIME type); `receiptUrl`/`receiptKey` form fields are no longer accepted.
 - **`processed_billing_events.eventId` is now a unique index.** With `synchronize: true` TypeORM builds it on startup, which **fails if the

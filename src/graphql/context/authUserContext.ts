@@ -16,8 +16,10 @@ export const AuthUser = createParamDecorator(
 );
 
 /**
- * The verified admin id AdminAuthMiddleware put on the request. Only valid on
- * routes behind that middleware (see AppModule.configure).
+ * The verified admin id AdminAuthMiddleware puts on the request. That
+ * middleware is not applied anywhere today: /admin/* sits behind
+ * AdminTokenMiddleware, which carries no caller identity, so this is
+ * undefined on every route (see AppModule.configure).
  */
 export const AdminId = createParamDecorator(
   (_: unknown, ctx: ExecutionContext): string | undefined =>
@@ -25,7 +27,9 @@ export const AdminId = createParamDecorator(
 );
 
 /**
- * Reads the service-code header from request context.
+ * Reads the service-code header from request context: the gateway's
+ * SUBSCRIPTION_SERVICE_CODE, when it has one set. Read only - this service
+ * no longer refuses a request over it.
  */
 export const ServiceCode = createParamDecorator(
   (_: unknown, ctx: ExecutionContext): string | undefined =>
