@@ -1,3 +1,3 @@
-export * from './subscription';
-export * from './payment';
-export * from './transaction';
+export * from './subscription.entity';
+export * from './payment.entity';
+export * from './transaction.entity';

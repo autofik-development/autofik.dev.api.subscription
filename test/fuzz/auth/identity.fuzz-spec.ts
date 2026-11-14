@@ -5,8 +5,8 @@ import { HttpException } from '@nestjs/common';
 import type { Request } from 'express';
 import fc from 'fast-check';
 import type { Test } from 'supertest';
-import { buildAppHeaderContext } from '../../../src/graphql/context/appHeaderContext';
-import { MicroserviceTokenSdk } from '../../../src/graphql/context/microserviceTokenSdk';
+import { buildAppHeaderContext } from '../../../src/graphql/context/app-header-context';
+import { MicroserviceTokenSdk } from '../../../src/graphql/context/microservice-token-sdk';
 import {
   HOSTILE_STRINGS,
   headerSafeStringArb,

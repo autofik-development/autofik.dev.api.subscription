@@ -2,8 +2,8 @@ import { ObjectId } from 'mongodb';
 import type { Harness } from './harness';
 
 /**
- * Domain invariants, derived from src/service/*.ts, src/consumer/billingEvent.ts
- * and src/enum/subscriptionEnum.ts (NOT from assumptions):
+ * Domain invariants, derived from src/service/*.ts, src/consumer/billing-event.consumer.ts
+ * and src/enum/subscription.enum.ts (NOT from assumptions):
  *
  *  core       structural truths no code path may ever violate.
  *  coherence  cross-document agreement between subscription, payment and

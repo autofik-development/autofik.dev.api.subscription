@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { telegramConfig } from '../config/telegramConfig';
+import { telegramConfig } from '../config/telegram.config';
 export interface PaymentNotice {
   subscriptionId: string;
   userId?: string;

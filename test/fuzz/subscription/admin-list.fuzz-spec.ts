@@ -1,9 +1,9 @@
 import { Logger } from '@nestjs/common';
 import fc from 'fast-check';
 import { ObjectId } from 'mongodb';
-import { PaymentRepository } from '../../../src/repository/payment';
-import { SubscriptionRepository } from '../../../src/repository/subscription';
-import { PlanService } from '../../../src/service/plan';
+import { PaymentRepository } from '../../../src/repository/payment.repository';
+import { SubscriptionRepository } from '../../../src/repository/subscription.repository';
+import { PlanService } from '../../../src/service/plan.service';
 import { idArb } from '../support/arbitraries';
 import { FUZZ, fcParams, scaled } from '../support/config';
 import {

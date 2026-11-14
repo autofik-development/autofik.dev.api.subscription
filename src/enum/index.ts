@@ -1,1 +1,1 @@
-export * from './subscriptionEnum';
+export * from './subscription.enum';

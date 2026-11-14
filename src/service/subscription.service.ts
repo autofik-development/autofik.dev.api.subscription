@@ -21,13 +21,13 @@ import {
   SubscriptionExpiredEventDto,
 } from '../dto';
 import { RejectionReason } from '../enum';
-import { SubscriptionRepository } from '../repository/subscription';
-import { RabbitMQService } from '../utils/rabbitmqUtils';
-import { RedisService } from '../utils/redisUtils';
-import { OneSignalService } from '../utils/oneSignalUtils';
-import { PlanService } from './plan';
-import { PaymentService } from './payment';
-import { TransactionService } from './transaction';
+import { SubscriptionRepository } from '../repository/subscription.repository';
+import { RabbitMQService } from '../utils/rabbitmq.service';
+import { RedisService } from '../utils/redis.service';
+import { OneSignalService } from '../utils/one-signal.service';
+import { PlanService } from './plan.service';
+import { PaymentService } from './payment.service';
+import { TransactionService } from './transaction.service';
 
 const CACHE_TTL_SECONDS = 60;
 const REJECTION_REASONS: RejectionReason[] = [
@@ -69,7 +69,11 @@ export class SubscriptionService {
     user: CurrentUserDto,
     input: CreateSubscriptionDto,
   ): Promise<SubscriptionDto> {
-    const plan = await this.getPlan(this.requirePlanId(input), user);
+    const plan = await this.planService.getVerifiedPlan(
+      this.requirePlanId(input),
+      user,
+      input,
+    );
 
     const subscription = await this.subscriptionRepository.createSubscription({
       userId: user.id,
@@ -121,7 +125,7 @@ export class SubscriptionService {
       );
     }
 
-    const plan = await this.getPlan(planId, user);
+    const plan = await this.planService.getVerifiedPlan(planId, user, input);
 
     // The draft's transaction carries the price the user is asked to pay; it
     // must follow the plan, otherwise the payment would use the OLD plan's amount.

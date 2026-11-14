@@ -20,8 +20,8 @@ import {
 /**
  * Model-based fuzzing of the subscription state machine.
  *
- * The model below is derived from src/service/subscription.ts,
- * src/service/payment.ts and src/consumer/billingEvent.ts:
+ * The model below is derived from src/service/subscription.service.ts,
+ * src/service/payment.service.ts and src/consumer/billing-event.consumer.ts:
  *
  *   create        -> DRAFT                       (plan role must match caller)
  *   changePlan    : owner, DRAFT only            (stays DRAFT)

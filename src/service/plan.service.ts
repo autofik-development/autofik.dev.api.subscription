@@ -1,24 +1,73 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { CurrentUserDto, PlanDto, PlanFeatureDto } from '../dto';
 import { BillingCycle, PlanTier, UserRole } from '../enum';
-import { withSpan } from '../graphql/plugin/spanTracing';
-import { errorMessage } from '../utils/errorUtils';
-import { RedisService } from '../utils/redisUtils';
+import { withSpan } from '../graphql/plugin/span-tracing';
+import { errorMessage } from '../utils/error.util';
+import { RedisService } from '../utils/redis.service';
 
-const PLAN_CACHE_TTL_SECONDS = Number(
-  process.env.PLAN_CACHE_TTL_SECONDS ?? 120,
+/** How long one catalogue read answers every request. Default 5 minutes. */
+const PLAN_CACHE_TTL_SECONDS = positiveSeconds(
+  process.env.PLAN_CACHE_TTL_SECONDS,
+  300,
 );
+/**
+ * How often the catalogue is re-read in the background, before it expires,
+ * so a request almost never finds the cache empty. Default: a minute before
+ * the TTL ends (4 minutes for the 5-minute default).
+ */
+const PLAN_CACHE_REFRESH_SECONDS = positiveSeconds(
+  process.env.PLAN_CACHE_REFRESH_SECONDS,
+  Math.max(
+    PLAN_CACHE_TTL_SECONDS - 60,
+    Math.ceil(PLAN_CACHE_TTL_SECONDS * 0.8),
+  ),
+);
+/** While the super admin is down, the last good catalogue is reused this long before asking again. */
+const PLAN_FALLBACK_TTL_SECONDS = 30;
+/** One background refresh per this window across every instance. */
+const PLAN_REFRESH_LOCK_SECONDS = 30;
+/**
+ * A plan the app sent that differs from the cache forces a re-read at most
+ * once per this window across every instance, so a client sending a stale or
+ * forged plan cannot make each request call the super admin.
+ */
+const PLAN_RELOAD_GUARD_SECONDS = 30;
 
 /** The super admin's internal plan API (it replaced Medusa's /store/plans). */
 const PLANS_PATH = '/api/admin/internal/plans';
 const PLANS_CACHE_KEY = 'plans:catalog';
+/** No TTL: what is served when the super admin is down and the cache expired. */
+const PLANS_LAST_GOOD_KEY = 'plans:catalog:last-good';
+const PLANS_REFRESH_LOCK_KEY = 'plans:catalog:refresh-lock';
+const PLANS_RELOAD_GUARD_KEY = 'plans:catalog:reload-guard';
+
+function positiveSeconds(value: string | undefined, fallback: number): number {
+  const seconds = Number(value);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : fallback;
+}
+
+/**
+ * The plan fields the app read from the super admin and sent back on create /
+ * change plan. Each one sent is compared with the cached catalogue; the
+ * subscription is always built from the cached values, never from these.
+ */
+export interface ClaimedPlan {
+  tier?: string;
+  price?: number;
+  currency?: string;
+  tokenCredit?: number;
+  billingCycle?: string;
+}
 
 type CatalogPlan = {
   id: string;
@@ -42,7 +91,7 @@ type CatalogPlan = {
 };
 
 @Injectable()
-export class PlanService {
+export class PlanService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PlanService.name);
   // PLAN_SERVICE_URL / PLAN_SERVICE_KEY: the super admin's base URL and the
   // X-Service-Key it issued to this service - env only, never a request.
@@ -50,8 +99,92 @@ export class PlanService {
     .trim()
     .replace(/\/+$/, '');
   private readonly planServiceKey = (process.env.PLAN_SERVICE_KEY ?? '').trim();
+  // The catalogue read in progress in this instance: requests that find the
+  // cache empty at the same moment share it instead of each calling.
+  private loading?: Promise<CatalogPlan[]>;
+  private refreshTimer?: NodeJS.Timeout;
 
   constructor(private readonly redisService: RedisService) {}
+
+  onModuleInit(): void {
+    this.refreshTimer = setInterval(
+      () => void this.refreshInBackground(),
+      PLAN_CACHE_REFRESH_SECONDS * 1000,
+    );
+    // Never keeps the process alive on its own (shutdown, tests).
+    this.refreshTimer.unref();
+    this.logger.log(
+      `Plan cache: ttl=${PLAN_CACHE_TTL_SECONDS}s, background refresh every ${PLAN_CACHE_REFRESH_SECONDS}s`,
+    );
+  }
+
+  onModuleDestroy(): void {
+    clearInterval(this.refreshTimer);
+  }
+
+  /**
+   * Re-reads the catalogue before the cache expires. Only the instance that
+   * takes the Redis lock calls the super admin; the others skip this round.
+   * A failure is logged and the current cache keeps serving until it expires.
+   */
+  async refreshInBackground(): Promise<void> {
+    if (!this.planServiceUrl) {
+      return;
+    }
+
+    try {
+      const won = await this.redisService.setIfAbsent(
+        PLANS_REFRESH_LOCK_KEY,
+        1,
+        PLAN_REFRESH_LOCK_SECONDS,
+      );
+      if (!won) {
+        return;
+      }
+
+      const plans = await this.loadFromSuperAdmin();
+      this.logger.log(
+        `Plan cache refreshed in background: ${plans.length} plans`,
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Background plan refresh failed: ${errorMessage(error)}`,
+      );
+    }
+  }
+
+  /**
+   * The plan the app wants, checked against the catalogue. Every field the
+   * app sent (tier, price, currency, tokenCredit, billingCycle) must match the
+   * cached plan. On a mismatch the catalogue is re-read once - the price may
+   * just have changed in the super admin - and checked again; still different
+   * is 409. The plan returned is always the catalogue's, never the app's.
+   */
+  async getVerifiedPlan(
+    planId: string,
+    user: CurrentUserDto,
+    input: unknown,
+  ): Promise<PlanDto> {
+    const claimed = this.parseClaimedPlan(input);
+    const plan = await this.getPlan(planId, user);
+
+    const differences = this.planDifferences(plan, claimed);
+    if (differences.length === 0) {
+      return plan;
+    }
+
+    if (await this.reloadCatalog()) {
+      const fresh = await this.getPlan(planId, user);
+      if (this.planDifferences(fresh, claimed).length === 0) {
+        return fresh;
+      }
+    }
+
+    this.logger.warn(
+      `Plan sent by the app does not match the catalogue planId=${plan.id} userId=${user.id} fields=${differences.join(',')}`,
+    );
+    throw new ConflictException('Plan has changed, please refresh');
+  }
 
   async getPlans(user: CurrentUserDto | undefined): Promise<PlanDto[]> {
     const plans = (await this.getCatalogPlans()).map((plan) =>
@@ -113,6 +246,64 @@ export class PlanService {
       return this.usablePlans(cached);
     }
 
+    return this.loadOnce();
+  }
+
+  /**
+   * Re-reads the catalogue now, bypassing the cache - at most once per
+   * PLAN_RELOAD_GUARD_SECONDS across every instance. False when skipped.
+   */
+  private async reloadCatalog(): Promise<boolean> {
+    const allowed = await this.redisService.setIfAbsent(
+      PLANS_RELOAD_GUARD_KEY,
+      1,
+      PLAN_RELOAD_GUARD_SECONDS,
+    );
+    if (!allowed) {
+      return false;
+    }
+
+    await this.loadOnce();
+    return true;
+  }
+
+  /** One read at a time in this instance; concurrent callers share it. */
+  private loadOnce(): Promise<CatalogPlan[]> {
+    this.loading ??= this.loadWithFallback().finally(() => {
+      this.loading = undefined;
+    });
+    return this.loading;
+  }
+
+  /**
+   * Reads the super admin. If it fails, the last good catalogue is served
+   * (and cached briefly, so an outage does not mean one call per request).
+   * With no last good catalogue the failure goes to the caller.
+   */
+  private async loadWithFallback(): Promise<CatalogPlan[]> {
+    try {
+      return await this.loadFromSuperAdmin();
+    } catch (error) {
+      const lastGood = await this.redisService
+        .get<unknown>(PLANS_LAST_GOOD_KEY)
+        .catch((): undefined => undefined);
+      if (!lastGood) {
+        throw error;
+      }
+
+      const plans = this.usablePlans(lastGood);
+      this.logger.warn(
+        `Plan service unavailable, serving the last good catalogue (${plans.length} plans): ${errorMessage(error)}`,
+      );
+      await this.redisService
+        .set(PLANS_CACHE_KEY, plans, PLAN_FALLBACK_TTL_SECONDS)
+        .catch((): undefined => undefined);
+      return plans;
+    }
+  }
+
+  /** Calls the super admin and stores the catalogue (and the last good copy). */
+  private async loadFromSuperAdmin(): Promise<CatalogPlan[]> {
     const response = await this.fetchJson<{
       plans?: CatalogPlan[];
       data?: { plans?: CatalogPlan[] };
@@ -126,7 +317,87 @@ export class PlanService {
     const plans = this.usablePlans(data.plans ?? body.plans);
 
     await this.redisService.set(PLANS_CACHE_KEY, plans, PLAN_CACHE_TTL_SECONDS);
+    // An empty answer is cached like any other, but never replaces the last
+    // good catalogue.
+    if (plans.length > 0) {
+      await this.redisService.set(PLANS_LAST_GOOD_KEY, plans);
+    }
     return plans;
+  }
+
+  /**
+   * Reads the plan fields the app sent. Missing fields are not checked;
+   * present ones must have the right type (400 otherwise).
+   */
+  private parseClaimedPlan(input: unknown): ClaimedPlan {
+    const source =
+      input !== null && typeof input === 'object'
+        ? (input as Record<string, unknown>)
+        : {};
+    const claimed: ClaimedPlan = {};
+
+    for (const field of ['tier', 'currency', 'billingCycle'] as const) {
+      const value = source[field];
+      if (value === undefined || value === null) {
+        continue;
+      }
+      if (typeof value !== 'string' || value.trim().length === 0) {
+        throw new BadRequestException(`${field} must be a non-empty string`);
+      }
+      claimed[field] = value.trim();
+    }
+
+    for (const field of ['price', 'tokenCredit'] as const) {
+      const value = source[field];
+      if (value === undefined || value === null) {
+        continue;
+      }
+      const number =
+        typeof value === 'number'
+          ? value
+          : typeof value === 'string' && value.trim().length > 0
+            ? Number(value)
+            : Number.NaN;
+      if (!Number.isFinite(number)) {
+        throw new BadRequestException(`${field} must be a number`);
+      }
+      claimed[field] = number;
+    }
+
+    return claimed;
+  }
+
+  /** The names of the fields the app sent that differ from the catalogue plan. */
+  private planDifferences(plan: PlanDto, claimed: ClaimedPlan): string[] {
+    const same = (a: string, b: string) => a.toUpperCase() === b.toUpperCase();
+    const differences: string[] = [];
+
+    if (claimed.tier !== undefined && !same(claimed.tier, plan.tier)) {
+      differences.push('tier');
+    }
+    if (claimed.price !== undefined && claimed.price !== plan.price) {
+      differences.push('price');
+    }
+    if (
+      claimed.currency !== undefined &&
+      !same(claimed.currency, plan.currency ?? 'USD')
+    ) {
+      differences.push('currency');
+    }
+    if (
+      claimed.tokenCredit !== undefined &&
+      claimed.tokenCredit !== (plan.tokenCredit ?? 0)
+    ) {
+      differences.push('tokenCredit');
+    }
+    if (
+      claimed.billingCycle !== undefined &&
+      !same(claimed.billingCycle, plan.billingCycle)
+    ) {
+      differences.push('billingCycle');
+    }
+
+    return differences;
   }
 
   /** Keeps only entries that can be safely mapped and priced; skips the rest. */

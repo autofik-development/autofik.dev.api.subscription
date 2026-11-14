@@ -1,10 +1,10 @@
 import { randomUUID } from 'crypto';
 import { ObjectId } from 'mongodb';
-import type { NotifyInput } from '../../../src/utils/oneSignalUtils';
+import type { NotifyInput } from '../../../src/utils/one-signal.service';
 import type {
   UploadableFile,
   UploadedReceipt,
-} from '../../../src/utils/s3Utils';
+} from '../../../src/utils/s3.service';
 
 /* -------------------------------------------------------------------------- */
 /* Deterministic scheduler + fault injection                                  */
@@ -392,6 +392,21 @@ export class FakeRedis {
     this.store.set(key, JSON.stringify(value));
   }
 
+  /** SET NX: the check and the write happen in one step, like Redis. TTL is not modelled. */
+  async setIfAbsent(
+    key: string,
+    value: unknown,
+    _ttlSeconds: number,
+  ): Promise<boolean> {
+    this.faults.hit('redis.set');
+    await this.scheduler.tick();
+    if (this.store.has(key)) {
+      return false;
+    }
+    this.store.set(key, JSON.stringify(value));
+    return true;
+  }
+
   async del(key: string): Promise<void> {
     this.faults.hit('redis.del');
     await this.scheduler.tick();
@@ -487,7 +502,7 @@ export class FakeOneSignal {
     this.notifications.length = 0;
   }
 
-  // The real service never throws (see oneSignalUtils.ts); neither does this.
+  // The real service never throws (see one-signal.service.ts); neither does this.
   async notify(input: NotifyInput): Promise<void> {
     this.notifications.push(input);
   }

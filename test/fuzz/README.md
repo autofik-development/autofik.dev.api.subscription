@@ -141,7 +141,7 @@ loopback HTTP the second request would only arrive in a later event-loop turn, a
 
 ### Domain invariants ([`support/invariants.ts`](support/invariants.ts))
 
-Derived from `src/service/*`, `src/consumer/billingEvent.ts` and `src/enum/subscriptionEnum.ts`.
+Derived from `src/service/*`, `src/consumer/billing-event.consumer.ts` and `src/enum/subscription.enum.ts`.
 
 | Tier | Id | Invariant |
 |---|---|---|

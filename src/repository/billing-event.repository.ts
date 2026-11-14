@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { MongoRepository } from 'typeorm';
-import { ProcessedBillingEventEntity } from '../entities/billingEvent';
+import { ProcessedBillingEventEntity } from '../entities/billing-event.entity';
 
 /** MongoDB E11000: duplicate key. */
 const DUPLICATE_KEY_ERROR_CODE = 11000;

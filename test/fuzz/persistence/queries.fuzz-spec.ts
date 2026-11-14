@@ -3,14 +3,14 @@ import { MiddlewareConsumer } from '@nestjs/common';
 import fc from 'fast-check';
 import { ObjectId } from 'mongodb';
 import { AppModule } from '../../../src/app.module';
-import { PaymentController } from '../../../src/controller/payment';
+import { PaymentController } from '../../../src/controller/payment.controller';
 import {
   AdminSubscriptionController,
   SubscriptionController,
-} from '../../../src/controller/subscription';
-import { AdminTokenMiddleware } from '../../../src/middleware/adminTokenMiddleware';
-import { AuthMiddleware } from '../../../src/middleware/authMiddleware';
-import { TransactionController } from '../../../src/controller/transaction';
+} from '../../../src/controller/subscription.controller';
+import { AdminTokenMiddleware } from '../../../src/middleware/admin-token.middleware';
+import { AuthMiddleware } from '../../../src/middleware/auth.middleware';
+import { TransactionController } from '../../../src/controller/transaction.controller';
 import { idArb, stringArb } from '../support/arbitraries';
 import { FUZZ, fcParams, scaled } from '../support/config';
 import {

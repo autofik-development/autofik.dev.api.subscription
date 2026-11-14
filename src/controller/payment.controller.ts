@@ -18,13 +18,13 @@ import {
   ApiParam,
   ApiTags,
 } from '@nestjs/swagger';
-import { errorMessage, errorStack } from '../utils/errorUtils';
-import { successResponse } from '../utils/responseUtils';
+import { errorMessage, errorStack } from '../utils/error.util';
+import { successResponse } from '../utils/response.util';
 import { CreatePaymentDto, CurrentUserDto } from '../dto';
-import type { UploadableFile } from '../utils/s3Utils';
+import type { UploadableFile } from '../utils/s3.service';
 import { PaymentService } from '../service';
-import { AuthUser } from '../graphql/context/authUserContext';
-import { MAX_RECEIPT_BYTES } from '../utils/receiptValidation';
+import { AuthUser } from '../graphql/context/auth-user-context';
+import { MAX_RECEIPT_BYTES } from '../utils/receipt-validation.util';
 
 
 const AUTHORIZATION_HEADER = {

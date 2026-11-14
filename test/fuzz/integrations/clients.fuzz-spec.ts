@@ -45,8 +45,8 @@ Logger.overrideLogger(false);
 process.env.ONESIGNAL_APP_ID = 'app-id-fuzz';
 process.env.ONESIGNAL_API_KEY = 'api-key-fuzz';
 
-import { OneSignalService } from '../../../src/utils/oneSignalUtils';
-import { RabbitMQService } from '../../../src/utils/rabbitmqUtils';
+import { OneSignalService } from '../../../src/utils/one-signal.service';
+import { RabbitMQService } from '../../../src/utils/rabbitmq.service';
 
 describe('RabbitMQService consumer (real class, mocked amqplib) [unit fuzz]', () => {
   let service: RabbitMQService;

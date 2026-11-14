@@ -1,9 +1,9 @@
 import { Controller, Get, Headers, Logger, Param } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
-import { errorMessage, errorStack } from '../utils/errorUtils';
-import { successResponse } from '../utils/responseUtils';
-import { TransactionService } from '../service/transaction';
-import { AuthUser } from '../graphql/context/authUserContext';
+import { errorMessage, errorStack } from '../utils/error.util';
+import { successResponse } from '../utils/response.util';
+import { TransactionService } from '../service/transaction.service';
+import { AuthUser } from '../graphql/context/auth-user-context';
 import type { CurrentUserDto } from '../dto';
 
 @ApiTags('transactions')
