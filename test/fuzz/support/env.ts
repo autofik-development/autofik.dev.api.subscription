@@ -8,7 +8,7 @@ process.env.JAEGER_ENABLED = 'false';
 process.env.MICROSERVICE_ADMIN_TOKEN = 'subscription-fuzz-admin-token';
 // The plan service (super admin) is stubbed; these only shape the request.
 process.env.PLAN_SERVICE_URL = 'http://plans.fuzz.invalid';
-process.env.PLAN_SERVICE_KEY = 'subscription-fuzz-plan-key';
+process.env.X_SERVICE_KEY = 'subscription-fuzz-plan-key';
 // Keep the in-process approval-timeout timer from ever firing on its own;
 // specs call the checker explicitly.
 process.env.PAYMENT_APPROVAL_CHECK_INTERVAL_MS = '3600000';
