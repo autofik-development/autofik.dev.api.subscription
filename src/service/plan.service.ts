@@ -93,12 +93,12 @@ type CatalogPlan = {
 @Injectable()
 export class PlanService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PlanService.name);
-  // PLAN_SERVICE_URL / X_SERVICE_KEY: the super admin's base URL and the
+  // PLAN_SERVICE_URL / X-Service-Key: the super admin's base URL and the
   // X-Service-Key it issued to this service - env only, never a request.
   private readonly planServiceUrl = (process.env.PLAN_SERVICE_URL ?? '')
     .trim()
     .replace(/\/+$/, '');
-  private readonly planServiceKey = (process.env.X_SERVICE_KEY ?? '').trim();
+  private readonly planServiceKey = (process.env['X-Service-Key'] ?? '').trim();
   // The catalogue read in progress in this instance: requests that find the
   // cache empty at the same moment share it instead of each calling.
   private loading?: Promise<CatalogPlan[]>;
