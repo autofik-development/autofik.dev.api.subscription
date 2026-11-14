@@ -7,8 +7,8 @@ import {
 } from '@nestjs/common';
 import { ObjectId } from 'mongodb';
 import { CurrentUserDto, TransactionDto } from '../dto';
-import { TransactionRepository } from '../repository/transaction';
-import { PlanService } from './plan';
+import { TransactionRepository } from '../repository/transaction.repository';
+import { PlanService } from './plan.service';
 
 export interface CreateTransactionInput {
   subscriptionId: string;

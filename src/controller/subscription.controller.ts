@@ -20,8 +20,8 @@ import {
   ApiTags,
   getSchemaPath,
 } from '@nestjs/swagger';
-import { errorMessage, errorStack } from '../utils/errorUtils';
-import { successResponse } from '../utils/responseUtils';
+import { errorMessage, errorStack } from '../utils/error.util';
+import { successResponse } from '../utils/response.util';
 import {
   AdminSubscriptionListItemDto,
   ChangeSubscriptionPlanDto,
@@ -30,8 +30,8 @@ import {
   RejectSubscriptionDto,
 } from '../dto';
 import type { SubscriptionStatus, UserRole } from '../enum';
-import { SubscriptionService } from '../service/subscription';
-import { AdminId, AuthUser } from '../graphql/context/authUserContext';
+import { SubscriptionService } from '../service/subscription.service';
+import { AdminId, AuthUser } from '../graphql/context/auth-user-context';
 
 const USER_ROLE_HEADER = {
   name: 'x-user-role',

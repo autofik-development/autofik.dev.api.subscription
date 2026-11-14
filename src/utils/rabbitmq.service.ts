@@ -5,8 +5,8 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import * as amqplib from 'amqplib';
-import { rabbitmqConfig } from '../config/rabbitmqConfig';
-import { errorMessage, errorStack } from './errorUtils';
+import { rabbitmqConfig } from '../config/rabbitmq.config';
+import { errorMessage, errorStack } from './error.util';
 
 @Injectable()
 export class RabbitMQService implements OnModuleInit, OnModuleDestroy {

@@ -1,7 +1,7 @@
 import { createParamDecorator, type ExecutionContext } from '@nestjs/common';
 import type { Request } from 'express';
 import { type CurrentUserDto } from '../../dto';
-import { buildAppHeaderContext } from './appHeaderContext';
+import { buildAppHeaderContext } from './app-header-context';
 
 /**
  * Reads the identity AuthMiddleware already resolved onto the request.

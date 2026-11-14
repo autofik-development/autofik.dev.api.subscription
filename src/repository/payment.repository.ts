@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
 import { ObjectId } from 'mongodb';
 import { MongoRepository } from 'typeorm';
-import { PaymentTransactionEntity } from '../entities/payment';
+import { PaymentTransactionEntity } from '../entities/payment.entity';
 import { PaymentTransactionDto } from '../dto';
 import { BillingState, PaymentStatus } from '../enum';
 

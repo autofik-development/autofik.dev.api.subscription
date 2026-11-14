@@ -3,7 +3,7 @@ import { HttpException } from '@nestjs/common';
 import {
   MAX_RECEIPT_BYTES,
   validateReceipt,
-} from '../../../src/utils/receiptValidation';
+} from '../../../src/utils/receipt-validation.util';
 import { FUZZ, fcParams, scaled } from '../support/config';
 import { USERS, authHeaders, createHarness, type Harness } from '../support/harness';
 import {

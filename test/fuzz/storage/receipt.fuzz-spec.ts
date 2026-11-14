@@ -33,7 +33,7 @@ jest.mock('@aws-sdk/client-s3', () => ({
 process.env.S3_BUCKET_NAME = 'fuzz-bucket';
 process.env.S3_FILE_URL = 'https://cdn.fuzz.invalid/files/';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { S3Service } = require('../../../src/utils/s3Utils') as typeof import('../../../src/utils/s3Utils');
+const { S3Service } = require('../../../src/utils/s3.service') as typeof import('../../../src/utils/s3.service');
 
 const file = (originalname: string, mimetype = 'image/jpeg', buffer = Buffer.from('x')) => ({
   originalname,

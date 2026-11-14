@@ -9,32 +9,32 @@ import { Test } from '@nestjs/testing';
 import http from 'http';
 import type { AddressInfo } from 'net';
 import request from 'supertest';
-import { BillingEventConsumer } from '../../../src/consumer/billingEvent';
-import { HealthController } from '../../../src/controller/health';
-import { PaymentController } from '../../../src/controller/payment';
+import { BillingEventConsumer } from '../../../src/consumer/billing-event.consumer';
+import { HealthController } from '../../../src/controller/health.controller';
+import { PaymentController } from '../../../src/controller/payment.controller';
 import {
   AdminSubscriptionController,
   PlanController,
   SubscriptionController,
-} from '../../../src/controller/subscription';
-import { TransactionController } from '../../../src/controller/transaction';
-import { MicroserviceTokenSdk } from '../../../src/graphql/context/microserviceTokenSdk';
-import { AdminTokenMiddleware } from '../../../src/middleware/adminTokenMiddleware';
-import { AuthMiddleware } from '../../../src/middleware/authMiddleware';
-import { ProcessedBillingEventRepository } from '../../../src/repository/billingEvent';
-import { PaymentRepository } from '../../../src/repository/payment';
-import { SubscriptionRepository } from '../../../src/repository/subscription';
-import { TransactionRepository } from '../../../src/repository/transaction';
-import { PlanService } from '../../../src/service/plan';
-import { PaymentService } from '../../../src/service/payment';
-import { SubscriptionService } from '../../../src/service/subscription';
-import { TransactionService } from '../../../src/service/transaction';
-import { GlobalExceptionFilter } from '../../../src/utils/exceptionFilter';
-import { OneSignalService } from '../../../src/utils/oneSignalUtils';
-import { RabbitMQService } from '../../../src/utils/rabbitmqUtils';
-import { RedisService } from '../../../src/utils/redisUtils';
-import { TelegramService } from '../../../src/service/telegrambot';
-import { S3Service } from '../../../src/utils/s3Utils';
+} from '../../../src/controller/subscription.controller';
+import { TransactionController } from '../../../src/controller/transaction.controller';
+import { MicroserviceTokenSdk } from '../../../src/graphql/context/microservice-token-sdk';
+import { AdminTokenMiddleware } from '../../../src/middleware/admin-token.middleware';
+import { AuthMiddleware } from '../../../src/middleware/auth.middleware';
+import { ProcessedBillingEventRepository } from '../../../src/repository/billing-event.repository';
+import { PaymentRepository } from '../../../src/repository/payment.repository';
+import { SubscriptionRepository } from '../../../src/repository/subscription.repository';
+import { TransactionRepository } from '../../../src/repository/transaction.repository';
+import { PlanService } from '../../../src/service/plan.service';
+import { PaymentService } from '../../../src/service/payment.service';
+import { SubscriptionService } from '../../../src/service/subscription.service';
+import { TransactionService } from '../../../src/service/transaction.service';
+import { GlobalExceptionFilter } from '../../../src/utils/global-exception.filter';
+import { OneSignalService } from '../../../src/utils/one-signal.service';
+import { RabbitMQService } from '../../../src/utils/rabbitmq.service';
+import { RedisService } from '../../../src/utils/redis.service';
+import { TelegramService } from '../../../src/service/telegram.service';
+import { S3Service } from '../../../src/utils/s3.service';
 import {
   FakeOneSignal,
   FakeRabbit,

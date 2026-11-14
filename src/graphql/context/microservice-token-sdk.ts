@@ -6,7 +6,7 @@ import {
 import type { Request } from 'express';
 import { CurrentUserDto } from '../../dto';
 import { UserRole } from '../../enum';
-import { buildAppHeaderContext, type UserContext } from './appHeaderContext';
+import { buildAppHeaderContext, type UserContext } from './app-header-context';
 
 type VerifiedClaims = NonNullable<UserContext['user']> & { uuid: string };
 

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { MongoRepository } from 'typeorm';
 import { ObjectId } from 'mongodb';
-import { SubscriptionEntity } from '../entities/subscription';
+import { SubscriptionEntity } from '../entities/subscription.entity';
 import { SubscriptionDto } from '../dto';
 import {
   PlanTier,

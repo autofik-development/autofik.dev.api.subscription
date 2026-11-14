@@ -1,6 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { CreateSubscriptionDto } from './create-subscription.dto';
 
-export class ChangeSubscriptionPlanDto {
-  @ApiProperty()
-  planId: string;
-}
+/** Same body as create: planId, plus the plan fields the app may send to check. */
+export class ChangeSubscriptionPlanDto extends CreateSubscriptionDto {}

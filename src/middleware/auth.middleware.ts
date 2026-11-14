@@ -7,8 +7,8 @@ import {
 } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { CurrentUserDto } from '../dto';
-import { MicroserviceTokenSdk } from '../graphql/context/microserviceTokenSdk';
-import { errorMessage, errorStack } from '../utils/errorUtils';
+import { MicroserviceTokenSdk } from '../graphql/context/microservice-token-sdk';
+import { errorMessage, errorStack } from '../utils/error.util';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace -- required to augment Express's global Request type

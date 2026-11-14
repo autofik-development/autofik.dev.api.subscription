@@ -22,15 +22,15 @@ import {
   SubscriptionExpiredEventDto,
   SubscriptionPendingApprovalEventDto,
 } from '../dto';
-import { PaymentRepository } from '../repository/payment';
-import { SubscriptionRepository } from '../repository/subscription';
-import { RedisService } from '../utils/redisUtils';
-import { S3Service, UploadableFile } from '../utils/s3Utils';
-import { validateReceipt } from '../utils/receiptValidation';
-import { TransactionService } from './transaction';
-import { RabbitMQService } from '../utils/rabbitmqUtils';
-import { PlanService } from './plan';
-import { TelegramService } from './telegrambot';
+import { PaymentRepository } from '../repository/payment.repository';
+import { SubscriptionRepository } from '../repository/subscription.repository';
+import { RedisService } from '../utils/redis.service';
+import { S3Service, UploadableFile } from '../utils/s3.service';
+import { validateReceipt } from '../utils/receipt-validation.util';
+import { TransactionService } from './transaction.service';
+import { RabbitMQService } from '../utils/rabbitmq.service';
+import { PlanService } from './plan.service';
+import { TelegramService } from './telegram.service';
 
 export interface CreatePaymentRecordInput {
   subscriptionId: string;

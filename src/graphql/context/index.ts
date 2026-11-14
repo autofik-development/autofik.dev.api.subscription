@@ -1,4 +1,4 @@
-export * from './appHeaderContext';
-export * from './authUserContext';
-export * from './microserviceTokenSdk';
+export * from './app-header-context';
+export * from './auth-user-context';
+export * from './microservice-token-sdk';
 

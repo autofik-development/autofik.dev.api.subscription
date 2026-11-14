@@ -8,12 +8,12 @@ import {
   TokensConsumedEventDto,
 } from '../dto';
 import { PlanTier } from '../enum';
-import { ProcessedBillingEventRepository } from '../repository/billingEvent';
-import { SubscriptionRepository } from '../repository/subscription';
-import { errorMessage, errorStack } from '../utils/errorUtils';
-import { RabbitMQService } from '../utils/rabbitmqUtils';
-import { RedisService } from '../utils/redisUtils';
-import { withSpan } from '../graphql/plugin/spanTracing';
+import { ProcessedBillingEventRepository } from '../repository/billing-event.repository';
+import { SubscriptionRepository } from '../repository/subscription.repository';
+import { errorMessage, errorStack } from '../utils/error.util';
+import { RabbitMQService } from '../utils/rabbitmq.service';
+import { RedisService } from '../utils/redis.service';
+import { withSpan } from '../graphql/plugin/span-tracing';
 
 const QUEUE = 'subscription.billing-events';
 const ROUTING_PATTERN = 'billing.*';

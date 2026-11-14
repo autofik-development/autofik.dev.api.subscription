@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import type { UploadableFile } from './s3Utils';
+import type { UploadableFile } from './s3.service';
 
 /**
  * Largest receipt accepted. Also enforced by the multer interceptor so an
