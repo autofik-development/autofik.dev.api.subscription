@@ -53,22 +53,24 @@ describe('HTTP input fuzzing [integration fuzz]', () => {
   });
 
   const user = authHeaders(USERS.mechanicA);
+  // One open subscription per user: the seeded PENDING row belongs to a second user.
+  const pendingUser = authHeaders(USERS.mechanicB);
 
-  async function seedDraft(): Promise<string> {
+  async function seedDraft(owner = user): Promise<string> {
     const created = await h
       .http()
       .post('/subscriptions')
-      .set(user)
+      .set(owner)
       .send({ planId: 'plan_mech_pro' });
     return created.body.data.id as string;
   }
 
   async function seedPending(): Promise<string> {
-    const id = await seedDraft();
+    const id = await seedDraft(pendingUser);
     await h
       .http()
       .post(`/subscriptions/${id}/payment`)
-      .set(user)
+      .set(pendingUser)
       .attach('receipt', VALID_RECEIPT, {
         filename: 'r.jpg',
         contentType: 'image/jpeg',

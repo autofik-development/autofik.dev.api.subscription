@@ -13,6 +13,7 @@ interface FakeChannel {
   assertQueue: jest.Mock;
   bindQueue: jest.Mock;
   publish: jest.Mock;
+  sendToQueue: jest.Mock;
   close: jest.Mock;
 }
 const channel: FakeChannel = {
@@ -23,6 +24,7 @@ const channel: FakeChannel = {
   assertQueue: jest.fn().mockResolvedValue(undefined),
   bindQueue: jest.fn().mockResolvedValue(undefined),
   publish: jest.fn().mockReturnValue(true),
+  sendToQueue: jest.fn().mockReturnValue(true),
   close: jest.fn().mockResolvedValue(undefined),
 };
 jest.mock('amqplib', () => ({
@@ -75,12 +77,52 @@ describe('RabbitMQService consumer (real class, mocked amqplib) [unit fuzz]', ()
     expect(channel.nack).not.toHaveBeenCalled();
   });
 
-  it('a handler failure nacks without requeue (no poison-message loop)', async () => {
+  it('a handler failure is moved to q.retry (x-retry-count 1) and the original acked - never requeued in place', async () => {
     handler.mockRejectedValue(new Error('boom'));
     onMessage({ content: Buffer.from('{"a":1}') });
     await flush();
-    expect(channel.nack).toHaveBeenCalledWith(expect.anything(), false, false);
-    expect(channel.ack).not.toHaveBeenCalled();
+    expect(channel.sendToQueue).toHaveBeenCalledWith(
+      'q.retry',
+      expect.any(Buffer),
+      expect.objectContaining({
+        headers: expect.objectContaining({ 'x-retry-count': 1 }),
+      }),
+    );
+    expect(channel.ack).toHaveBeenCalledTimes(1);
+    expect(channel.nack).not.toHaveBeenCalled();
+  });
+
+  it('still failing after 3 retries: parked in q.dead with the reason', async () => {
+    handler.mockRejectedValue(new Error('mongo down'));
+    onMessage({
+      content: Buffer.from('{"a":1}'),
+      properties: { headers: { 'x-retry-count': 3 } },
+    } as never);
+    await flush();
+    expect(channel.sendToQueue).toHaveBeenCalledWith(
+      'q.dead',
+      expect.any(Buffer),
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          'x-retry-count': 3,
+          'x-dead-reason': 'mongo down',
+        }),
+      }),
+    );
+  });
+
+  it('declares q.retry (10s, then back to q) and q.dead next to the queue', () => {
+    expect(channel.assertQueue).toHaveBeenCalledWith('q.retry', {
+      durable: true,
+      arguments: {
+        'x-message-ttl': 10_000,
+        'x-dead-letter-exchange': '',
+        'x-dead-letter-routing-key': 'q',
+      },
+    });
+    expect(channel.assertQueue).toHaveBeenCalledWith('q.dead', {
+      durable: true,
+    });
   });
 
   // Same root cause as the non-JSON case below: only the promise chain is guarded.
@@ -90,7 +132,12 @@ describe('RabbitMQService consumer (real class, mocked amqplib) [unit fuzz]', ()
     });
     expect(() => onMessage({ content: Buffer.from('{"a":1}') })).not.toThrow();
     await flush();
-    expect(channel.nack).toHaveBeenCalledWith(expect.anything(), false, false);
+    expect(channel.sendToQueue).toHaveBeenCalledWith(
+      'q.retry',
+      expect.any(Buffer),
+      expect.anything(),
+    );
+    expect(channel.ack).toHaveBeenCalledTimes(1);
   });
 
   it('a null (consumer-cancelled) delivery is ignored', () => {
@@ -133,7 +180,10 @@ describe('RabbitMQService consumer (real class, mocked amqplib) [unit fuzz]', ()
           jest.clearAllMocks();
           expect(() => onMessage({ content: Buffer.from(garbage) })).not.toThrow();
           await flush();
-          expect(channel.nack).toHaveBeenCalledTimes(1);
+          // never retried: straight to the dead queue, then acked
+          expect(channel.sendToQueue).toHaveBeenCalledTimes(1);
+          expect(channel.sendToQueue.mock.calls[0][0]).toBe('q.dead');
+          expect(channel.ack).toHaveBeenCalledTimes(1);
           expect(handler).not.toHaveBeenCalled();
         },
       ),

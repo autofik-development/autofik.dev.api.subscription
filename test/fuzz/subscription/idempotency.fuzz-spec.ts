@@ -66,6 +66,8 @@ describe('idempotency [integration fuzz]', () => {
     }
     expect(statuses.filter((s) => s === 201)).toHaveLength(1);
     expect(h.rabbit.ofType('subscription.approved')).toHaveLength(1);
+    // The subscriber's role (from user-context at create) rides on the event for billing.
+    expect(h.rabbit.ofType('subscription.approved')[0].payload.userRole).toBe('MECHANIC');
     expect(h.oneSignal.notifications).toHaveLength(1);
     expectInvariants(h, { n });
     expectEventContract(h, { n });
@@ -96,17 +98,19 @@ describe('idempotency [integration fuzz]', () => {
     expectInvariants(h, { n });
   });
 
-  it('create has NO idempotency key: n identical creates yield n independent drafts, each internally consistent', async () => {
-    // Characterisation (see "Known limitations"): there is no de-duplication of
-    // repeated POST /subscriptions, so a retried request creates a second draft.
+  it('n repeated creates by one user reuse a single draft (one subscription, one transaction)', async () => {
+    // One open subscription per user: a retried / repeated POST /subscriptions
+    // returns the same DRAFT instead of piling up drafts and transactions.
     await fc.assert(
       fc.asyncProperty(fc.integer({ min: 1, max: 10 }), async (n) => {
         h.reset(1, 0);
+        const ids = new Set<string>();
         for (let i = 0; i < n; i += 1) {
-          await createDraft();
+          ids.add(await createDraft());
         }
-        expect(h.subs.docs.size).toBe(n);
-        expect(h.transactions.docs.size).toBe(n);
+        expect(ids.size).toBe(1);
+        expect(h.subs.docs.size).toBe(1);
+        expect(h.transactions.docs.size).toBe(1);
         expectInvariants(h, { n });
       }),
       fcParams({ numRuns: scaled(15) }),

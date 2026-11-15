@@ -29,6 +29,7 @@ import {
   CurrentUserDto,
   RejectSubscriptionDto,
 } from '../dto';
+import { isSubscriberRole } from '../enum';
 import type { SubscriptionStatus, UserRole } from '../enum';
 import { SubscriptionService } from '../service/subscription.service';
 import { AdminId, AuthUser } from '../graphql/context/auth-user-context';
@@ -373,20 +374,13 @@ export class AdminSubscriptionController {
   }
 }
 
+/**
+ * The x-user-role filter for the plan list, kept as sent (e.g. "user",
+ * "CUSTOM", "mechanic", "single-garage", "SHOP"); plans are matched with
+ * sameRole. Anything that is not a subscriber role lists every plan.
+ */
 function toUserRole(value?: string): UserRole | undefined {
-  const normalized = value?.trim().toUpperCase();
-
-  if (normalized === 'GARAGE' || normalized === 'MECHANIC') {
-    return normalized;
-  }
-
-  if (normalized === 'CUSTOM' || normalized === 'CUSTOMER') {
-    return 'CUSTOM';
-  }
-
-  if (normalized === 'SHOP') {
-    return 'GARAGE';
-  }
-
-  return undefined;
+  return value !== undefined && isSubscriberRole(value)
+    ? value.trim()
+    : undefined;
 }

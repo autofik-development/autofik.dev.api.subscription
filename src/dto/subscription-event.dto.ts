@@ -1,4 +1,4 @@
-import type { SubscriptionState } from '../enum';
+import type { SubscriptionState, UserRole } from '../enum';
 
 export type SubscriptionEventType =
   | 'subscription.approved'
@@ -16,6 +16,12 @@ export class SubscriptionApprovedEventDto {
   eventId: string;
   subscriptionId: string;
   userId: string;
+  /**
+   * The subscriber's role (CUSTOM | MECHANIC | GARAGE), as stored on the
+   * subscription at create: SSO's role through the gateway's user-context,
+   * never a client value. Billing stores it on the billing it creates.
+   */
+  userRole: UserRole;
   planId: string;
   tier: string;
   state: SubscriptionState;

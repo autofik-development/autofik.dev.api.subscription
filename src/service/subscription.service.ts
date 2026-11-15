@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -24,12 +25,15 @@ import { RejectionReason } from '../enum';
 import { SubscriptionRepository } from '../repository/subscription.repository';
 import { RabbitMQService } from '../utils/rabbitmq.service';
 import { RedisService } from '../utils/redis.service';
+import { errorMessage } from '../utils/error.util';
 import { OneSignalService } from '../utils/one-signal.service';
 import { PlanService } from './plan.service';
 import { PaymentService } from './payment.service';
 import { TransactionService } from './transaction.service';
 
 const CACHE_TTL_SECONDS = 60;
+/** How long the per-user create lock lives if it is never released (crash). */
+const CREATE_LOCK_SECONDS = 10;
 const REJECTION_REASONS: RejectionReason[] = [
   'INVALID_RECEIPT',
   'AMOUNT_MISMATCH',
@@ -65,6 +69,16 @@ export class SubscriptionService {
     return this.planService.getPlan(planId, user);
   }
 
+  /**
+   * One open subscription per user:
+   * - ACTIVE  → 409: renew or change plan go through billing instead.
+   * - PENDING → 409: the payment is waiting for the admin.
+   * - DRAFT   → reused with the plan asked for, so pressing "Subscribe" again
+   *             never piles up drafts and transactions.
+   * - none (or only EXPIRED / REJECTED / CANCELLED) → a new DRAFT.
+   * A short Redis lock per user stops two creates at the same moment (on any
+   * instance) from both passing the check.
+   */
   async createSubscription(
     user: CurrentUserDto,
     input: CreateSubscriptionDto,
@@ -75,6 +89,59 @@ export class SubscriptionService {
       input,
     );
 
+    const lockKey = `subscription:create-lock:${user.id}`;
+    const locked = await this.redisService.setIfAbsent(
+      lockKey,
+      1,
+      CREATE_LOCK_SECONDS,
+    );
+    if (!locked) {
+      throw new ConflictException(
+        'A subscription is already being created, please try again',
+      );
+    }
+
+    try {
+      const open =
+        await this.subscriptionRepository.findOpenSubscriptionForUser(user.id);
+      if (open?.status === 'ACTIVE') {
+        throw new ConflictException(
+          'You already have an active subscription; renew or change plan instead',
+        );
+      }
+      if (open?.status === 'PENDING') {
+        throw new ConflictException('Your payment is waiting for approval');
+      }
+
+      const base = open
+        ? await this.applyPlanToDraft(open, plan)
+        : await this.createDraft(user, plan);
+
+      return {
+        ...base,
+        planName: plan.name,
+        amount: plan.price,
+        currency: plan.currency ?? 'USD',
+        tokenCredit: plan.tokenCredit,
+        qrImage: plan.qrImage,
+        deepLink: plan.deepLink,
+      };
+    } finally {
+      await this.redisService
+        .del(lockKey)
+        .catch((error: unknown) =>
+          this.logger.warn(
+            `Could not release ${lockKey}; it expires within ${CREATE_LOCK_SECONDS}s: ${errorMessage(error)}`,
+          ),
+        );
+    }
+  }
+
+  /** A new DRAFT subscription with its transaction, linked together. */
+  private async createDraft(
+    user: CurrentUserDto,
+    plan: PlanDto,
+  ): Promise<SubscriptionDto> {
     const subscription = await this.subscriptionRepository.createSubscription({
       userId: user.id,
       userRole: user.role,
@@ -98,16 +165,40 @@ export class SubscriptionService {
         transaction.id,
       );
 
-    const base = linkedSubscription ?? subscription;
-    return {
-      ...base,
-      planName: plan.name,
-      amount: plan.price,
-      currency: plan.currency ?? 'USD',
-      tokenCredit: plan.tokenCredit,
-      qrImage: plan.qrImage,
-      deepLink: plan.deepLink,
-    };
+    return linkedSubscription ?? subscription;
+  }
+
+  /**
+   * Puts a plan on an existing DRAFT: its transaction (the price the user is
+   * asked to pay) and the subscription's plan, tier and tokens.
+   */
+  private async applyPlanToDraft(
+    draft: SubscriptionDto,
+    plan: PlanDto,
+  ): Promise<SubscriptionDto> {
+    // The draft's transaction carries the price the user is asked to pay; it
+    // must follow the plan, otherwise the payment would use the OLD plan's amount.
+    if (draft.transactionId) {
+      await this.transactionService.updateTransactionPlan(draft.transactionId, {
+        planId: plan.id,
+        amount: plan.price,
+        currency: plan.currency ?? 'USD',
+      });
+    }
+
+    const updated = await this.subscriptionRepository.updateSubscriptionPlan(
+      draft.id,
+      plan.id,
+      plan.tier,
+      plan.tokenCredit,
+    );
+
+    if (!updated) {
+      throw new NotFoundException(`Subscription with id ${draft.id} not found`);
+    }
+
+    await this.invalidateCache(draft.id);
+    return updated;
   }
 
   async changeSubscriptionPlan(
@@ -127,34 +218,7 @@ export class SubscriptionService {
 
     const plan = await this.planService.getVerifiedPlan(planId, user, input);
 
-    // The draft's transaction carries the price the user is asked to pay; it
-    // must follow the plan, otherwise the payment would use the OLD plan's amount.
-    if (subscription.transactionId) {
-      await this.transactionService.updateTransactionPlan(
-        subscription.transactionId,
-        {
-          planId: plan.id,
-          amount: plan.price,
-          currency: plan.currency ?? 'USD',
-        },
-      );
-    }
-
-    const updated = await this.subscriptionRepository.updateSubscriptionPlan(
-      subscriptionId,
-      plan.id,
-      plan.tier,
-      plan.tokenCredit,
-    );
-
-    if (!updated) {
-      throw new NotFoundException(
-        `Subscription with id ${subscriptionId} not found`,
-      );
-    }
-
-    await this.invalidateCache(subscriptionId);
-    return updated;
+    return this.applyPlanToDraft(subscription, plan);
   }
 
   async getCurrentSubscription(
@@ -576,6 +640,7 @@ export class SubscriptionService {
       eventId: randomUUID(),
       subscriptionId: subscription.id,
       userId: subscription.userId,
+      userRole: subscription.userRole,
       planId: subscription.planId,
       tier: subscription.tier,
       state: subscription.state,

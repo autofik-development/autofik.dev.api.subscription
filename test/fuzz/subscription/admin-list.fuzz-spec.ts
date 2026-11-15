@@ -40,16 +40,27 @@ describe('admin subscription list: plan + latest payment [integration fuzz]', ()
   });
   beforeEach(() => h.reset(FUZZ.seed, 0));
 
-  const user = authHeaders(USERS.mechanicA);
-  const create = async (planId = 'plan_mech_pro') =>
-    dataOf<{ id: string }>(
-      await h.http().post('/subscriptions').set(user).send({ planId }),
-    ).id;
+  // One open subscription per user, so every row the list shows belongs to
+  // its own mechanic; submit pays as that row's owner.
+  let ownerSeq = 0;
+  const owners = new Map<string, Record<string, string>>();
+  const create = async (planId = 'plan_mech_pro') => {
+    ownerSeq += 1;
+    const owner = authHeaders({
+      uuid: `00000000-0000-4000-8000-${String(ownerSeq).padStart(12, '0')}`,
+      role: 'MECHANIC',
+    });
+    const { id } = dataOf<{ id: string }>(
+      await h.http().post('/subscriptions').set(owner).send({ planId }),
+    );
+    owners.set(id, owner);
+    return id;
+  };
   const submit = (id: string) =>
     h
       .http()
       .post(`/subscriptions/${id}/payment`)
-      .set(user)
+      .set(owners.get(id) ?? authHeaders(USERS.mechanicA))
       .attach('receipt', VALID_RECEIPT, {
         filename: 'r.jpg',
         contentType: 'image/jpeg',

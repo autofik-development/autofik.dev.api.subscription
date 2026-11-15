@@ -70,6 +70,25 @@ export class SubscriptionRepository {
     return latest ? this.toSubscription(latest) : undefined;
   }
 
+  /**
+   * The user's newest subscription that is still open - DRAFT, PENDING or
+   * ACTIVE. A user may hold only one at a time (see createSubscription).
+   */
+  async findOpenSubscriptionForUser(
+    userId: string,
+  ): Promise<SubscriptionDto | undefined> {
+    const [open] = await this.subscriptionRepository.find({
+      where: {
+        userId,
+        status: { $in: ['DRAFT', 'PENDING', 'ACTIVE'] },
+      } as unknown as Partial<SubscriptionEntity>,
+      order: { createdAt: 'DESC' },
+      take: 1,
+    });
+
+    return open ? this.toSubscription(open) : undefined;
+  }
+
   async updateSubscriptionPlan(
     id: string,
     planId: string,
@@ -176,7 +195,8 @@ export class SubscriptionRepository {
       status: input.status,
       state: input.state,
       approvedBy: input.approvedBy ?? before.approvedBy,
-      approvedAt: this.toOptionalISOString(input.approvedAt) ?? before.approvedAt,
+      approvedAt:
+        this.toOptionalISOString(input.approvedAt) ?? before.approvedAt,
       tokenBalance: input.tokenBalance ?? before.tokenBalance,
       rejectionReason: input.rejectionReason ?? before.rejectionReason,
       startAt: this.toOptionalISOString(input.startAt) ?? before.startAt,

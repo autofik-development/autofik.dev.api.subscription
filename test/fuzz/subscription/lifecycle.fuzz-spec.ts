@@ -163,8 +163,21 @@ describe('subscription lifecycle - model-based fuzzing [integration fuzz]', () =
             .set(authHeaders(ACTORS[op.actor]))
             .send({ planId: op.plan });
           const allowed = PLAN_ROLE[op.plan] === ACTORS[op.actor].role;
-          expect(res.status).toBe(allowed ? 201 : 403);
-          if (allowed) {
+          // One open subscription per user: the newest DRAFT / PENDING / ACTIVE one.
+          const creator = op.actor;
+          const open = subs
+            .filter((s) => s.owner === creator && ['DRAFT', 'PENDING', 'ACTIVE'].includes(s.status))
+            .at(-1);
+          if (!allowed) {
+            expect(res.status).toBe(403);
+          } else if (open && open.status !== 'DRAFT') {
+            expect(res.status).toBe(409); // ACTIVE or PENDING: renew / wait instead
+          } else if (open) {
+            expect(res.status).toBe(201); // the existing draft is reused with the new plan
+            expect(res.body.data.id).toBe(open.id);
+            open.planId = op.plan;
+          } else {
+            expect(res.status).toBe(201);
             subs.push({ id: res.body.data.id, owner: op.actor, status: 'DRAFT', planId: op.plan });
           }
           return;
@@ -210,10 +223,12 @@ describe('subscription lifecycle - model-based fuzzing [integration fuzz]', () =
           let expected: number;
           if (sub.owner !== actor) expected = 403;
           else if (sub.status !== 'DRAFT') expected = 400;
+          // only an uploaded file (or a link into OUR storage) is a receipt: a
+          // URL to another site, or nothing at all, is refused
+          else if (op.receipt !== 'file') expected = 400;
           else expected = 201;
           expect(res.status).toBe(expected);
-          // only an uploaded file is a receipt; a client-supplied URL is ignored
-          if (expected === 201 && op.receipt === 'file') sub.status = 'PENDING';
+          if (expected === 201) sub.status = 'PENDING';
           return;
         }
         case 'approve':
