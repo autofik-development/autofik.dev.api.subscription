@@ -13,3 +13,5 @@ process.env['X-Service-Key'] = 'subscription-fuzz-plan-key';
 // specs call the checker explicitly.
 process.env.PAYMENT_APPROVAL_CHECK_INTERVAL_MS = '3600000';
 process.env.PAYMENT_APPROVAL_TIMEOUT_MS = String(24 * 60 * 60 * 1000);
+// Receipt links the app sends as text must point into this storage.
+process.env.S3_FILE_URL = 'https://receipts.fuzz.invalid';

@@ -1,4 +1,5 @@
 import { VALID_RECEIPT } from '../support/harness';
+import { isSubscriberRole } from '../../../src/enum';
 import { adminHeaders } from '../support/harness';
 import { knownBug } from '../support/knownBug';
 import { HttpException } from '@nestjs/common';
@@ -14,8 +15,9 @@ import {
   jsonArb,
   stringArb,
 } from '../support/arbitraries';
-import { fcParams, scaled } from '../support/config';
+import { FUZZ, fcParams, scaled } from '../support/config';
 import {
+  DEFAULT_PLANS,
   USERS,
   authHeaders,
   createHarness,
@@ -24,7 +26,6 @@ import {
 } from '../support/harness';
 import { snapshot } from '../support/invariants';
 
-const ROLES = ['GARAGE', 'MECHANIC', 'CUSTOM'];
 const sdk = new MicroserviceTokenSdk();
 
 const fakeReq = (headers: Record<string, string | string[] | undefined>) =>
@@ -206,7 +207,7 @@ describe('user-context resolution (MicroserviceTokenSdk) [unit fuzz]', () => {
           const outcome = outcomeOf(ctx);
           if (outcome.ok) {
             expect(typeof outcome.user.id).toBe('string');
-            expect(ROLES).toContain(outcome.user.role);
+            expect(isSubscriberRole(outcome.user.role)).toBe(true);
           } else {
             expect(outcome.error).toBeInstanceOf(HttpException);
             expect([401, 403]).toContain(
@@ -251,7 +252,7 @@ describe('user-context resolution (MicroserviceTokenSdk) [unit fuzz]', () => {
           if (outcome.ok) {
             expect(typeof outcome.user.id).toBe('string');
             expect(outcome.user.id.length).toBeGreaterThan(0);
-            expect(ROLES).toContain(outcome.user.role);
+            expect(isSubscriberRole(outcome.user.role)).toBe(true);
           }
         }),
         fcParams({ numRuns: scaled(300) }),
@@ -610,5 +611,188 @@ describe('identity at the HTTP boundary [integration fuzz]', () => {
     } finally {
       process.env.MICROSERVICE_ADMIN_TOKEN = saved;
     }
+  });
+});
+
+/**
+ * The caller's role is kept exactly as SSO sent it in user-context ("user"
+ * stays "user", never renamed to CUSTOM). It is only matched to a plan's role
+ * when comparing: SSO's "user" may subscribe to the catalogue's CUSTOMER plans.
+ */
+const CUSTOMER_UUID = '44444444-4444-4444-8444-444444444444';
+const roleContext = (role: unknown) => ({
+  user: {
+    uuid: CUSTOMER_UUID,
+    userId: '37091571',
+    role,
+    otpVerify: true,
+    profileVerify: true,
+    TokenStatus: 'success',
+    isLogout: false,
+  },
+});
+const roleHeaders = (role: unknown) => ({
+  'user-context': JSON.stringify(roleContext(role)),
+});
+
+describe('user role from user-context [unit fuzz]', () => {
+  const resolveRole = (role: unknown) =>
+    sdk.resolveCurrentUser({
+      headers: roleHeaders(role),
+      socket: {},
+    } as unknown as Request);
+
+  it.each([
+    ['user', 'user'],
+    ['customer', 'customer'],
+    ['MECHANIC', 'MECHANIC'],
+    ['garage', 'garage'],
+    ['  user  ', 'user'],
+    ['single-garage', 'single-garage'],
+    ['multiple-garage', 'multiple-garage'],
+    ['SHOP', 'SHOP'],
+  ])('role %j is kept as %j (only trimmed, never renamed)', (role, kept) => {
+    expect(resolveRole(role).role).toBe(kept);
+  });
+
+  it.each([['admin'], ['ADMIN'], ['shop-owner'], [''], [5], [{ $ne: null }]])(
+    'role %j cannot hold a subscription (403)',
+    (role) => {
+      expect(() => resolveRole(role)).toThrow(
+        'not permitted to hold a subscription',
+      );
+    },
+  );
+});
+
+describe('user role through create and approve [integration fuzz]', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await createHarness();
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+  beforeEach(() => {
+    h.reset(FUZZ.seed, 0);
+    h.planApi.plans = [
+      ...DEFAULT_PLANS,
+      {
+        id: 'plan_customer_pro',
+        key: 'customer-pro',
+        name: 'Customer Pro',
+        price: 100,
+        currency_code: 'usd',
+        billing_cycle: 'monthly',
+        role: 'CUSTOMER',
+        tier: 'pro',
+        metadata: { token_credit: 377 },
+      },
+    ];
+  });
+
+  const create = (role: unknown, planId: string) =>
+    h.http().post('/subscriptions').set(roleHeaders(role)).send({ planId });
+
+  it('SSO\'s "user" can subscribe to a CUSTOMER plan and is stored as "user"', async () => {
+    const res = await create('user', 'plan_customer_pro');
+
+    expect(res.status).toBe(201);
+    expect(res.body.data.userRole).toBe('user');
+    expect([...h.subs.docs.values()][0].userRole).toBe('user');
+  });
+
+  it('the approved event carries the original role ("user")', async () => {
+    const created = await create('user', 'plan_customer_pro');
+    const id = created.body.data.id as string;
+    await h
+      .http()
+      .post(`/subscriptions/${id}/payment`)
+      .set(roleHeaders('user'))
+      .attach('receipt', VALID_RECEIPT, {
+        filename: 'r.jpg',
+        contentType: 'image/jpeg',
+      });
+
+    await h
+      .http()
+      .post(`/admin/subscriptions/${id}/approve`)
+      .set(adminHeaders)
+      .send({});
+
+    const [approved] = h.rabbit.ofType('subscription.approved');
+    expect(approved.payload.userRole).toBe('user');
+  });
+
+  it('"user" sees only the CUSTOMER plans in the list', async () => {
+    const plans = await h.http().get('/plans').set({ 'x-user-role': 'user' });
+    expect(plans.body.data.map((p: { id: string }) => p.id)).toEqual([
+      'plan_customer_pro',
+    ]);
+  });
+
+  it.each([
+    ['user', 'plan_mech_pro'],
+    ['user', 'plan_garage_pro'],
+    ['mechanic', 'plan_customer_pro'],
+  ])(
+    "role %j cannot subscribe to %s (another role's plan) - 403",
+    async (role, planId) => {
+      const res = await create(role, planId);
+
+      expect(res.status).toBe(403);
+      expect(h.subs.docs.size).toBe(0);
+    },
+  );
+
+  it.each(['single-garage', 'multiple-garage', 'garage'])(
+    'SSO garage role %j subscribes to a GARAGE plan and is stored as sent',
+    async (role) => {
+      const res = await h
+        .http()
+        .post('/subscriptions')
+        .set(roleHeaders(role))
+        .send({ planId: 'plan_garage_pro' });
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.userRole).toBe(role);
+      expect([...h.subs.docs.values()][0].userRole).toBe(role);
+    },
+  );
+
+  it('a role is never rewritten to USER / CUSTOM / MECHANIC / GARAGE', async () => {
+    for (const [role, planId] of [
+      ['user', 'plan_customer_pro'],
+      ['mechanic', 'plan_mech_pro'],
+      ['single-garage', 'plan_garage_pro'],
+    ]) {
+      h.reset(FUZZ.seed, 0);
+      h.planApi.plans = [
+        ...DEFAULT_PLANS,
+        {
+          id: 'plan_customer_pro',
+          price: 100,
+          currency_code: 'usd',
+          billing_cycle: 'monthly',
+          role: 'CUSTOMER',
+          tier: 'pro',
+        },
+      ];
+      const res = await h
+        .http()
+        .post('/subscriptions')
+        .set(roleHeaders(role))
+        .send({ planId });
+
+      expect(res.status).toBe(201);
+      expect([...h.subs.docs.values()][0].userRole).toBe(role);
+    }
+  });
+
+  it('an "admin" role cannot create a subscription', async () => {
+    const res = await create('admin', 'plan_customer_pro');
+
+    expect(res.status).toBe(403);
+    expect(h.subs.docs.size).toBe(0);
   });
 });

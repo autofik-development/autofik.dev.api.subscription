@@ -70,8 +70,16 @@ export class BillingEventConsumer implements OnModuleInit {
 
   async onModuleInit(): Promise<void> {
     try {
-      await this.rabbitMQService.subscribe(QUEUE, ROUTING_PATTERN, (payload) =>
-        this.handle(payload as InboundBillingEvent),
+      await this.rabbitMQService.subscribe(
+        QUEUE,
+        ROUTING_PATTERN,
+        (payload) => this.handle(payload as InboundBillingEvent),
+        // A malformed event never gets better: straight to the dead queue.
+        // Anything else (Mongo / Redis down) is retried.
+        {
+          isPermanentError: (error) =>
+            error instanceof InvalidBillingEventError,
+        },
       );
       this.logger.log(`Listening on queue "${QUEUE}" (${ROUTING_PATTERN})`);
     } catch (error) {
@@ -285,7 +293,9 @@ export class BillingEventConsumer implements OnModuleInit {
         return;
       }
 
-      await this.redisService.del(this.subscriptionCacheKey(event.subscriptionId));
+      await this.redisService.del(
+        this.subscriptionCacheKey(event.subscriptionId),
+      );
     } catch (error) {
       await this.processedBillingEventRepository
         .release(event.eventId)
@@ -302,7 +312,9 @@ export class BillingEventConsumer implements OnModuleInit {
   private activatableSubscription(
     event: InboundBillingEvent,
   ): Promise<SubscriptionDto | undefined> {
-    return this.subscriptionRepository.findSubscriptionById(event.subscriptionId);
+    return this.subscriptionRepository.findSubscriptionById(
+      event.subscriptionId,
+    );
   }
 
   private canBeActivated(
@@ -320,7 +332,10 @@ export class BillingEventConsumer implements OnModuleInit {
   }
 
   private requireIdentifiers(event: InboundBillingEvent): void {
-    if (typeof event.eventId !== 'string' || event.eventId.trim().length === 0) {
+    if (
+      typeof event.eventId !== 'string' ||
+      event.eventId.trim().length === 0
+    ) {
       throw new InvalidBillingEventError('eventId must be a non-empty string');
     }
     this.requireObjectId(event.subscriptionId, 'subscriptionId');

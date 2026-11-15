@@ -225,4 +225,15 @@ describe('receipt upload over HTTP [integration fuzz]', () => {
     await req;
     expect([...h.subs.docs.values()][0].status).toBe('DRAFT');
   });
+
+  it('a receiptUrl into OUR storage (the app uploaded to S3 itself) is accepted', async () => {
+    const id = await createDraft();
+    const res = await h
+      .http()
+      .post(`/subscriptions/${id}/payment`)
+      .set(user)
+      .field('receiptUrl', `${String(process.env.S3_FILE_URL).replace(/\/+$/, '')}/payment-receipts/2026-11-14/a.jpg`);
+    expect(res.status).toBe(201);
+    expect([...h.subs.docs.values()][0].status).toBe('PENDING');
+  });
 });

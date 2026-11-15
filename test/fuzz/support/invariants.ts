@@ -1,4 +1,5 @@
 import { ObjectId } from 'mongodb';
+import { isSubscriberRole } from '../../../src/enum';
 import type { Harness } from './harness';
 
 /**
@@ -20,7 +21,6 @@ const VALID_STATUS_STATE: Record<string, string[]> = {
   EXPIRED: ['EXPIRED'],
   CANCELLED: ['CANCELLED'],
 };
-const ROLES = ['GARAGE', 'MECHANIC', 'CUSTOM'];
 const TIERS = [
   'Free',
   'Starter',
@@ -92,7 +92,7 @@ export function collectViolations(
       if (sub.approvedBy !== undefined && typeof sub.approvedBy !== 'string') {
         out.push(`C2 ${label}: approvedBy must be a string, got ${JSON.stringify(sub.approvedBy)}`);
       }
-      if (!ROLES.includes(String(sub.userRole))) {
+      if (!isSubscriberRole(sub.userRole)) {
         out.push(`C2 ${label}: invalid userRole ${String(sub.userRole)}`);
       }
       if (!TIERS.includes(String(sub.tier))) {
@@ -250,6 +250,8 @@ const EVENT_SCHEMAS: Record<string, Record<string, (v: unknown) => boolean>> = {
     eventId: nonEmptyString,
     subscriptionId: nonEmptyString,
     userId: nonEmptyString,
+    // The role as SSO sent it ("user", "mechanic", ...), never renamed.
+    userRole: isSubscriberRole,
     planId: nonEmptyString,
     tier: nonEmptyString,
     state: nonEmptyString,

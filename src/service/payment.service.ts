@@ -26,7 +26,10 @@ import { PaymentRepository } from '../repository/payment.repository';
 import { SubscriptionRepository } from '../repository/subscription.repository';
 import { RedisService } from '../utils/redis.service';
 import { S3Service, UploadableFile } from '../utils/s3.service';
-import { validateReceipt } from '../utils/receipt-validation.util';
+import {
+  validateReceipt,
+  assertTrustedReceiptReference,
+} from '../utils/receipt-validation.util';
 import { TransactionService } from './transaction.service';
 import { RabbitMQService } from '../utils/rabbitmq.service';
 import { PlanService } from './plan.service';
@@ -145,6 +148,12 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     );
     if (!hasReceipt) {
       throw new BadRequestException('A receipt is required to confirm payment');
+    }
+
+    // Without a file, a receiptUrl / receiptKey sent as text must point at our
+    // storage (checked before anything changes).
+    if (!receipt) {
+      assertTrustedReceiptReference(input);
     }
 
     const validatedReceipt = receipt ? validateReceipt(receipt) : undefined;

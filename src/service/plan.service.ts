@@ -10,7 +10,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { CurrentUserDto, PlanDto, PlanFeatureDto } from '../dto';
-import { BillingCycle, PlanTier, UserRole } from '../enum';
+import { BillingCycle, PlanTier, sameRole, UserRole } from '../enum';
 import { withSpan } from '../graphql/plugin/span-tracing';
 import { errorMessage } from '../utils/error.util';
 import { RedisService } from '../utils/redis.service';
@@ -197,7 +197,8 @@ export class PlanService implements OnModuleInit, OnModuleDestroy {
       return plans;
     }
 
-    return plans.filter((plan) => plan.userRole === user.role);
+    // SSO's "user" matches a CUSTOMER plan (see sameRole).
+    return plans.filter((plan) => sameRole(plan.userRole, user.role));
   }
 
   async getPlan(planId: string, user?: CurrentUserDto): Promise<PlanDto> {
@@ -231,7 +232,7 @@ export class PlanService implements OnModuleInit, OnModuleDestroy {
       throw new ForbiddenException('Plan is missing role metadata');
     }
 
-    if (user && plan.userRole !== user.role) {
+    if (user && !sameRole(plan.userRole, user.role)) {
       throw new ForbiddenException('Plan is not available for this user role');
     }
 

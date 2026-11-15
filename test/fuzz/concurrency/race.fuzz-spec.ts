@@ -232,11 +232,30 @@ describe('concurrency / race fuzzing [integration fuzz]', () => {
     await fc.assert(
       fc.asyncProperty(seeds, hops, async (seed, maxHops) => {
         h.reset(seed, 0);
-        const ids = await Promise.all(Array.from({ length: FUZZ.concurrency }, createDraft));
+        // One open subscription per user: each subscription has its own mechanic.
+        const owners = Array.from({ length: FUZZ.concurrency }, (_, i) => ({
+          uuid: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+          role: 'MECHANIC' as const,
+        }));
+        const ids = await Promise.all(
+          owners.map(async (owner) => {
+            const res = await h.http().post('/subscriptions').set(authHeaders(owner)).send({ planId: 'plan_mech_pro' });
+            return res.body.data.id as string;
+          }),
+        );
         expect(new Set(ids).size).toBe(ids.length);
         h.scheduler.reseed(seed);
         h.scheduler.maxHops = maxHops;
-        await Promise.all(ids.map((id, i) => receipt(id).then(() => (i % 2 ? approve(id) : reject(id)))));
+        const receiptAs = (id: string, i: number) =>
+          settle(() =>
+            h.paymentService.submitPayment({ id: owners[i].uuid, role: 'MECHANIC' }, { subscriptionId: id }, {
+              originalname: 'r.jpg',
+              mimetype: 'image/jpeg',
+              buffer: VALID_RECEIPT,
+              size: VALID_RECEIPT.length,
+            }),
+          );
+        await Promise.all(ids.map((id, i) => receiptAs(id, i).then(() => (i % 2 ? approve(id) : reject(id)))));
         h.scheduler.maxHops = 0;
         ids.forEach((id, i) => expect(docOf(id)?.status).toBe(i % 2 ? 'ACTIVE' : 'REJECTED'));
         expectInvariants(h, { seed, maxHops });

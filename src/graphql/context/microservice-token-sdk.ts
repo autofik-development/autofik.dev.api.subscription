@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { CurrentUserDto } from '../../dto';
-import { UserRole } from '../../enum';
+import { isSubscriberRole, UserRole } from '../../enum';
 import { buildAppHeaderContext, type UserContext } from './app-header-context';
 
 type VerifiedClaims = NonNullable<UserContext['user']> & { uuid: string };
@@ -27,7 +27,7 @@ const INVALID_TOKEN_STATUSES = ['unauth', 'expired', 'failed'];
  *   before the profile is verified (requireProfileVerify: false here).
  * - every other route: verify-profile, where profileVerify must be true.
  *
- * role is SSO's, else "user" (mapped to CUSTOM below); TokenStatus is SSO's,
+ * role is SSO's, else "user", kept as-is (not renamed); TokenStatus is SSO's,
  * else "success". The customer gateway serves no admin routes and never
  * vouches for an admin: /admin/* is guarded by AdminTokenMiddleware instead.
  */
@@ -102,30 +102,20 @@ export class MicroserviceTokenSdk {
     return user as VerifiedClaims;
   }
 
+  /**
+   * The role exactly as SSO sent it (only trimmed): "user" stays "user". It
+   * must still be one that may hold a subscription - customer ("user"),
+   * mechanic or garage - so e.g. an "admin" role is refused.
+   */
   private toUserRole(role?: unknown): UserRole {
-    if (role !== undefined && role !== null && typeof role !== 'string') {
+    if (typeof role !== 'string' || !isSubscriberRole(role)) {
       throw new ForbiddenException(
-        'User role is not permitted to hold a subscription',
+        typeof role === 'string'
+          ? `User role '${role}' is not permitted to hold a subscription`
+          : 'User role is not permitted to hold a subscription',
       );
     }
 
-    const normalized =
-      typeof role === 'string' ? role.trim().toUpperCase() : undefined;
-
-    if (normalized === 'GARAGE' || normalized === 'MECHANIC') {
-      return normalized;
-    }
-
-    if (
-      normalized === 'USER' ||
-      normalized === 'CUSTOM' ||
-      normalized === 'CUSTOMER'
-    ) {
-      return 'CUSTOM';
-    }
-
-    throw new ForbiddenException(
-      `User role '${String(role ?? '')}' is not permitted to hold a subscription`,
-    );
+    return role.trim();
   }
 }
