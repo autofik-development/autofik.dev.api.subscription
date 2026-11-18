@@ -31,6 +31,8 @@ import { MicroserviceTokenSdk } from './graphql/context/microservice-token-sdk';
 import { AdminTokenMiddleware } from './middleware/admin-token.middleware';
 import { AuthMiddleware } from './middleware/auth.middleware';
 import { TelegramService } from './service/telegram.service';
+import { ExactHeaderCaseMiddleware } from './middleware/headerRestrictionMiddleware';
+
 
 @Module({
   imports: [
@@ -79,5 +81,6 @@ export class AppModule implements NestModule {
         TransactionController,
       );
     consumer.apply(AdminTokenMiddleware).forRoutes(AdminSubscriptionController);
+    consumer.apply(ExactHeaderCaseMiddleware).forRoutes('*');
   }
 }
