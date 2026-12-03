@@ -57,6 +57,17 @@ export class SubscriptionDto {
   @ApiPropertyOptional()
   planName?: string;
 
+  @ApiPropertyOptional({ description: "The plan's description" })
+  planDescription?: string;
+
+  @ApiPropertyOptional({
+    description: 'Plan features keyed by display order',
+    example: {
+      items: { '1': 'Up to ~15 service bookings', '2': 'AI recommendations' },
+    },
+  })
+  features?: { items: Record<string, string> };
+
   @ApiPropertyOptional()
   amount?: number;
 
