@@ -502,3 +502,100 @@ describe('subscription lifecycle - model-based fuzzing [integration fuzz]', () =
     });
   });
 });
+
+describe('create and /me carry the plan text and features [integration fuzz]', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await createHarness();
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+  const starterPlan = {
+    id: 'plan_mech_starter',
+    key: 'mechanic-starter',
+    name: 'Starter',
+    description: 'Regular users - most popular choice.',
+    price: 12,
+    currency_code: 'khr',
+    billing_cycle: 'yearly',
+    role: 'MECHANIC',
+    tier: 'starter',
+    features: {
+      items: ['Up to ~15 service bookings', 'AI recommendations'],
+    },
+  };
+  beforeEach(() => {
+    h.reset();
+    h.planApi.plans = [starterPlan];
+  });
+
+  const features = {
+    items: { '1': 'Up to ~15 service bookings', '2': 'AI recommendations' },
+  };
+
+  it('create answers the plan description and features', async () => {
+    const created = await h
+      .http()
+      .post('/subscriptions')
+      .set(authHeaders(USERS.mechanicA))
+      .send({ planId: 'plan_mech_starter' });
+
+    expect(created.status).toBe(201);
+    expect(created.body.data).toMatchObject({
+      planName: 'Starter',
+      planDescription: 'Regular users - most popular choice.',
+      currency: 'KHR',
+      features,
+    });
+  });
+
+  it('/me answers the same, so the screen needs no second call', async () => {
+    h.planApi.plans = [{ ...starterPlan, features }];
+    await h
+      .http()
+      .post('/subscriptions')
+      .set(authHeaders(USERS.mechanicA))
+      .send({ planId: 'plan_mech_starter' });
+
+    const me = await h
+      .http()
+      .get('/subscriptions/me')
+      .set(authHeaders(USERS.mechanicA));
+
+    expect(me.status).toBe(200);
+    expect(me.body.data).toMatchObject({
+      status: 'DRAFT',
+      planName: 'Starter',
+      planDescription: 'Regular users - most popular choice.',
+      currency: 'KHR',
+      features,
+    });
+  });
+
+  it('a plan without them answers no description and no items', async () => {
+    h.planApi.plans = [
+      {
+        id: 'plan_mech_free',
+        name: 'Mechanic Free',
+        price: 0,
+        role: 'MECHANIC',
+        tier: 'free',
+      },
+    ];
+    await h
+      .http()
+      .post('/subscriptions')
+      .set(authHeaders(USERS.mechanicA))
+      .send({ planId: 'plan_mech_free' });
+
+    const me = await h
+      .http()
+      .get('/subscriptions/me')
+      .set(authHeaders(USERS.mechanicA));
+
+    expect(me.body.data.planDescription).toBeUndefined();
+    expect(me.body.data.currency).toBeUndefined();
+    expect(me.body.data.features).toEqual({ items: {} });
+  });
+});

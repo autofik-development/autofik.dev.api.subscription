@@ -120,8 +120,10 @@ export class SubscriptionService {
       return {
         ...base,
         planName: plan.name,
+        planDescription: plan.description,
+        features: planFeatures(plan),
         amount: plan.price,
-        currency: plan.currency ?? 'USD',
+        currency: plan.currency,
         tokenCredit: plan.tokenCredit,
         qrImage: plan.qrImage,
         deepLink: plan.deepLink,
@@ -239,8 +241,12 @@ export class SubscriptionService {
     return {
       ...subscription,
       planName: plan.name,
+      // The plan's text and feature list, so the payment / my-plan screen
+      // needs no second call for the plan.
+      planDescription: plan.description,
+      features: planFeatures(plan),
       amount: plan.price,
-      currency: plan.currency ?? 'USD',
+      currency: plan.currency,
       tokenCredit: plan.tokenCredit,
       qrImage: plan.qrImage,
       deepLink: plan.deepLink,
@@ -719,4 +725,15 @@ export class SubscriptionService {
   private subscriptionCacheKey(id: string): string {
     return `subscription:${id}`;
   }
+}
+
+function planFeatures(plan: PlanDto): { items: Record<string, string> } {
+  return {
+    items: Object.fromEntries(
+      (plan.features ?? []).map(({ displayOrder, feature }) => [
+        String(displayOrder),
+        feature,
+      ]),
+    ),
+  };
 }

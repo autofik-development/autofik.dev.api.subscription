@@ -82,7 +82,10 @@ type CatalogPlan = {
   role?: string;
   tier?: string;
   yearly_tokens?: number;
-  features?: { items?: string[] } | Record<string, unknown> | null;
+  features?:
+    | { items?: string[] | Record<string, string> }
+    | Record<string, unknown>
+    | null;
   qr_image?: string | null;
   deep_link?: string | null;
   metadata?: Record<string, unknown> | null;
@@ -579,16 +582,25 @@ export class PlanService implements OnModuleInit, OnModuleDestroy {
   }
 
   private toFeatures(plan: CatalogPlan): PlanFeatureDto[] {
-    const rawItems = Array.isArray(
-      (plan.features as { items?: unknown[] })?.items,
-    )
-      ? (plan.features as { items: unknown[] }).items
-      : [];
+    const items = plan.features?.items;
+    if (Array.isArray(items)) {
+      return items.map((item, index) => ({
+        feature: this.toSafeString(item),
+        displayOrder: index + 1,
+      }));
+    }
 
-    return rawItems.map((item, index) => ({
-      feature: this.toSafeString(item),
-      displayOrder: index + 1,
-    }));
+    if (!items || typeof items !== 'object') return [];
+
+    return Object.entries(items)
+      .filter(
+        ([key]) => /^[1-9]\d*$/.test(key) && Number.isSafeInteger(Number(key)),
+      )
+      .map(([key, item]) => ({
+        feature: this.toSafeString(item),
+        displayOrder: Number(key),
+      }))
+      .sort((a, b) => a.displayOrder - b.displayOrder);
   }
 
   private toSafeString(value: unknown): string {
