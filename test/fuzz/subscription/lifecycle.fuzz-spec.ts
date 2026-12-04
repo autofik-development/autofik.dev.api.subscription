@@ -566,6 +566,8 @@ describe('create and /me carry the plan text and features [integration fuzz]', (
     expect(me.status).toBe(200);
     expect(me.body.data).toMatchObject({
       status: 'DRAFT',
+      createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      updatedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
       planName: 'Starter',
       planDescription: 'Regular users - most popular choice.',
       currency: 'KHR',
