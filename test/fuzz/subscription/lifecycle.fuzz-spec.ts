@@ -444,7 +444,7 @@ describe('subscription lifecycle - model-based fuzzing [integration fuzz]', () =
       expect(submitted.status).toBe(201);
       expect(submitted.body.data.payment).not.toHaveProperty('approvalDeadline');
       expect([...h.payments.docs.values()][0]).not.toHaveProperty('approvalDeadline');
-      expect(submitted.body.data.payment.paidAt).toBe('2026-01-01');
+      expect(submitted.body.data.payment.paidAt).toBe('2026-01-01 00:00:00');
       expect([...h.payments.docs.values()][0].paidAt).toEqual(new Date('2026-01-01T00:00:00.000Z'));
 
       jest.setSystemTime(new Date('2026-01-03T08:00:00Z'));
@@ -455,7 +455,7 @@ describe('subscription lifecycle - model-based fuzzing [integration fuzz]', () =
       const approved = await h.http().post(`/admin/subscriptions/${id}/approve`).set(adminHeaders).send({});
       expect(approved.status).toBe(201);
       expect(approved.body.data.subscription.status).toBe('ACTIVE');
-      expect(approved.body.data.payment.paidAt).toBe('2026-01-03');
+      expect(approved.body.data.payment.paidAt).toBe('2026-01-03 00:00:00');
       expect([...h.payments.docs.values()][0].paidAt).toEqual(new Date('2026-01-03T00:00:00.000Z'));
       expect([...h.transactions.docs.values()][0].paidAt).toEqual(new Date('2026-01-03T00:00:00.000Z'));
       expectEventContract(h);
@@ -528,8 +528,8 @@ describe('create and /me carry the plan text and features [integration fuzz]', (
     expect(me.status).toBe(200);
     expect(me.body.data).toMatchObject({
       status: 'DRAFT',
-      createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
-      updatedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/),
+      updatedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/),
       planName: 'Starter',
       planDescription: 'Regular users - most popular choice.',
       currency: 'KHR',

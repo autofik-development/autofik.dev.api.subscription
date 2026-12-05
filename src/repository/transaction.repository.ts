@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { toUtcDate, toUtcMidnight } from '../utils/response.util';
+import { toIsoTimestamp, toUtcMidnight } from '../utils/response.util';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
 import { ObjectId } from 'mongodb';
@@ -100,7 +100,7 @@ export class TransactionRepository {
       currency: transaction.currency,
       status: transaction.status,
       transactionHash: transaction.transactionHash,
-      paidAt: toUtcDate(transaction.paidAt),
+      paidAt: toIsoTimestamp(transaction.paidAt),
       createdAt: this.toISOString(transaction.createdAt),
     };
   }

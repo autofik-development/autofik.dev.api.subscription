@@ -6,7 +6,7 @@ import { MongoRepository } from 'typeorm';
 import { PaymentTransactionEntity } from '../entities/payment.entity';
 import { PaymentTransactionDto } from '../dto';
 import { BillingState, PaymentStatus } from '../enum';
-import { toUtcDate, toUtcMidnight } from '../utils/response.util';
+import { toIsoTimestamp, toUtcMidnight } from '../utils/response.util';
 
 @Injectable()
 export class PaymentRepository {
@@ -148,7 +148,7 @@ export class PaymentRepository {
       receiptKey: payment.receiptKey,
       status: payment.status,
       billingState: payment.billingState,
-      paidAt: toUtcDate(payment.paidAt),
+      paidAt: toIsoTimestamp(payment.paidAt),
       createdAt: this.toISOString(payment.createdAt),
     };
   }
