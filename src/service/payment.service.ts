@@ -4,22 +4,18 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  OnModuleDestroy,
-  OnModuleInit,
   Optional,
 } from '@nestjs/common';
 
 import { ObjectId } from 'mongodb';
 import { randomUUID } from 'crypto';
-import type { SubscriptionState, BillingState } from '../enum';
+import type { BillingState } from '../enum';
 import {
   CurrentUserDto,
   SubscriptionDto,
   CreatePaymentDto,
   PaymentTransactionDto,
   PaymentApprovalRequestedEventDto,
-  PaymentApprovalTimeoutEventDto,
-  SubscriptionExpiredEventDto,
   SubscriptionPendingApprovalEventDto,
 } from '../dto';
 import { PaymentRepository } from '../repository/payment.repository';
@@ -43,7 +39,6 @@ export interface CreatePaymentRecordInput {
   transactionHash?: string;
   receiptUrl?: string;
   receiptKey?: string;
-  approvalDeadline?: Date;
   status: PaymentTransactionDto['status'];
   billingState: BillingState;
   paidAt: Date;
@@ -54,20 +49,11 @@ export interface PaymentSubmission {
   payment: PaymentTransactionDto;
 }
 
-const APPROVAL_QUEUE = 'payment.approval.requested.queue';
-const APPROVAL_ROUTING_KEY = 'payment.approval.requested';
-const CHECK_INTERVAL_MS = Number(
-  process.env.PAYMENT_APPROVAL_CHECK_INTERVAL_MS ?? 60 * 1000,
-);
-const APPROVAL_TIMEOUT_MS = Number(
-  process.env.PAYMENT_APPROVAL_TIMEOUT_MS ?? 24 * 60 * 60 * 1000,
-);
 const CACHE_TTL_SECONDS = 60;
 
 @Injectable()
-export class PaymentService implements OnModuleInit, OnModuleDestroy {
+export class PaymentService {
   private readonly logger = new Logger(PaymentService.name);
-  private intervalId?: NodeJS.Timeout;
 
   constructor(
     private readonly paymentRepository: PaymentRepository,
@@ -79,41 +65,6 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     private readonly telegram: TelegramService,
     @Optional() private readonly planService?: PlanService,
   ) {}
-
-  async onModuleInit(): Promise<void> {
-    this.logger.log('Payment service starting');
-
-    try {
-      await this.rabbitMQService.subscribe(
-        APPROVAL_QUEUE,
-        APPROVAL_ROUTING_KEY,
-        async (payload) =>
-          this.handleApprovalRequested(
-            payload as PaymentApprovalRequestedEventDto,
-          ),
-      );
-    } catch (error) {
-      this.logger.error(
-        `Failed to subscribe to approval queue: ${error instanceof Error ? error.message : error}`,
-      );
-      throw error;
-    }
-
-    this.intervalId = setInterval(
-      () => void this.checkTimeouts(),
-      CHECK_INTERVAL_MS,
-    );
-
-    this.logger.log(
-      `Payment approval checker initialized (interval=${CHECK_INTERVAL_MS}ms)`,
-    );
-  }
-
-  onModuleDestroy(): void {
-    if (this.intervalId) {
-      clearInterval(this.intervalId);
-    }
-  }
 
   async submitPayment(
     user: CurrentUserDto,
@@ -182,7 +133,6 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
       const receiptUrl = uploadedReceipt?.receiptUrl ?? input.receiptUrl;
       const receiptKey = uploadedReceipt?.receiptKey ?? input.receiptKey;
       const transactionHash = input.transactionHash;
-      const approvalDeadline = new Date(Date.now() + APPROVAL_TIMEOUT_MS);
 
       const payment = await this.createPayment({
         subscriptionId: subscription.id,
@@ -192,20 +142,18 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
         transactionHash,
         receiptUrl,
         receiptKey,
-        approvalDeadline,
         status: 'PENDING',
         billingState: 'PAYMENT_SUBMITTED',
         paidAt: new Date(),
       });
 
-      this.publishPaymentApprovalRequested(payment, approvalDeadline);
+      this.publishPaymentApprovalRequested(payment);
 
       await this.transactionService.updateTransactionStatus(
         subscription.transactionId,
         'PENDING',
       );
 
-      // Advance billing state now that the approval deadline is set
       await this.paymentRepository.updateBillingState(
         payment.id,
         'PENDING_APPROVAL',
@@ -334,10 +282,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  private publishPaymentApprovalRequested(
-    payment: PaymentTransactionDto,
-    approvalDeadline: Date,
-  ): void {
+  private publishPaymentApprovalRequested(payment: PaymentTransactionDto): void {
     const event: PaymentApprovalRequestedEventDto = {
       eventType: 'payment.approval.requested',
       paymentId: payment.id,
@@ -347,7 +292,6 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
       currency: payment.currency,
       status: payment.status,
       requestedAt: payment.createdAt,
-      deadline: approvalDeadline.toISOString(),
     };
 
     this.rabbitMQService.publish(event.eventType, event);
@@ -360,13 +304,6 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     subscription: SubscriptionDto,
     payment: PaymentTransactionDto,
   ): void {
-    if (!payment.approvalDeadline) {
-      this.logger.warn(
-        `Skipping subscription.pending_approval publish for subscriptionId=${subscription.id}: no approval deadline`,
-      );
-      return;
-    }
-
     const event: SubscriptionPendingApprovalEventDto = {
       eventType: 'subscription.pending_approval',
       eventId: randomUUID(),
@@ -376,137 +313,13 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
       state: subscription.state,
       amount: payment.amount,
       currency: payment.currency,
-      submittedAt: payment.paidAt ?? payment.createdAt,
-      approvalDeadline: payment.approvalDeadline,
+      submittedAt: payment.createdAt,
     };
 
     this.rabbitMQService.publish(event.eventType, event);
     this.logger.log(
-      `subscription.pending_approval published subscriptionId=${subscription.id} userId=${subscription.userId} deadline=${event.approvalDeadline}`,
+      `subscription.pending_approval published subscriptionId=${subscription.id} userId=${subscription.userId}`,
     );
-  }
-
-  private publishSubscriptionExpired(
-    subscriptionId: string,
-    userId: string,
-    state: SubscriptionState,
-    expiredAt: Date,
-  ): void {
-    const event: SubscriptionExpiredEventDto = {
-      eventType: 'subscription.expired',
-      eventId: randomUUID(),
-      subscriptionId,
-      userId,
-      state,
-      expiredAt: expiredAt.toISOString(),
-    };
-
-    this.rabbitMQService.publish(event.eventType, event);
-    this.logger.log(
-      `subscription.expired published subscriptionId=${subscriptionId} userId=${userId}`,
-    );
-  }
-
-  private async handleApprovalRequested(
-    event: PaymentApprovalRequestedEventDto,
-  ): Promise<void> {
-    this.logger.log(
-      `Received approval requested event for paymentId=${event.paymentId} subscriptionId=${event.subscriptionId}`,
-    );
-
-    const payment = await this.paymentRepository.findPaymentById(
-      event.paymentId,
-    );
-    if (!payment) {
-      this.logger.warn(
-        `Payment not found for approval requested event: paymentId=${event.paymentId}`,
-      );
-      return;
-    }
-
-    await this.paymentRepository.updatePaymentApproval(payment.id, {
-      approvalDeadline: new Date(event.deadline),
-    });
-  }
-
-  private async checkTimeouts(): Promise<void> {
-    const now = new Date();
-    const expiredPayments =
-      await this.paymentRepository.findPendingPaymentsPastDeadline(now);
-
-    if (expiredPayments.length === 0) {
-      return;
-    }
-
-    this.logger.log(
-      `Found ${expiredPayments.length} pending payment(s) past deadline`,
-    );
-
-    await Promise.allSettled(
-      expiredPayments.map((payment) =>
-        this.processExpiredPayment(payment, now),
-      ),
-    );
-  }
-
-  private async processExpiredPayment(
-    payment: PaymentTransactionDto,
-    now: Date,
-  ): Promise<void> {
-    try {
-      const pending = await this.subscriptionRepository.findSubscriptionById(
-        payment.subscriptionId,
-      );
-      const subscription = pending
-        ? await this.subscriptionRepository.transitionSubscriptionStatus(
-            pending,
-            { status: 'EXPIRED', state: 'EXPIRED' },
-          )
-        : undefined;
-      if (!subscription) {
-        return;
-      }
-
-      await this.paymentRepository.updatePaymentStatus(payment.id, 'FAILED');
-      await this.paymentRepository.updateBillingState(payment.id, 'TIMEOUT');
-      await this.invalidateCache(payment.subscriptionId);
-
-      if (subscription?.transactionId) {
-        await this.transactionService.updateTransactionStatus(
-          subscription.transactionId,
-          'FAILED',
-        );
-      }
-
-      const timeoutEvent: PaymentApprovalTimeoutEventDto = {
-        eventType: 'payment.approval.timeout',
-        paymentId: payment.id,
-        subscriptionId: payment.subscriptionId,
-        userId: payment.userId,
-        amount: payment.amount,
-        currency: payment.currency,
-        requestedAt: payment.createdAt,
-        deadline: payment.approvalDeadline ?? now.toISOString(),
-        expiredAt: now.toISOString(),
-        reason: 'approval deadline passed',
-      };
-
-      this.rabbitMQService.publish(timeoutEvent.eventType, timeoutEvent);
-      this.logger.log(
-        `Published payment.approval.timeout for paymentId=${payment.id}`,
-      );
-
-      this.publishSubscriptionExpired(
-        payment.subscriptionId,
-        payment.userId,
-        'EXPIRED',
-        now,
-      );
-    } catch (error) {
-      this.logger.error(
-        `Error handling approval timeout for paymentId=${payment.id}: ${error instanceof Error ? error.message : error}`,
-      );
-    }
   }
 
   private async getOwnedSubscription(

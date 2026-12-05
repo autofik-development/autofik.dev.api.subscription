@@ -10,7 +10,6 @@ import type { BillingState, PaymentStatus } from '../enum';
 
 @Entity('payment_transactions')
 @Index(['subscriptionId', 'createdAt'])
-@Index(['status', 'approvalDeadline'])
 export class PaymentTransactionEntity {
   @ObjectIdColumn()
   id!: ObjectId;
@@ -35,9 +34,6 @@ export class PaymentTransactionEntity {
 
   @Column({ nullable: true })
   receiptKey?: string;
-
-  @Column({ nullable: true })
-  approvalDeadline?: Date;
 
   @Column()
   status!: PaymentStatus;

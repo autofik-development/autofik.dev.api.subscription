@@ -427,79 +427,41 @@ describe('subscription lifecycle - model-based fuzzing [integration fuzz]', () =
     expect(collectViolations(h, ['coherence'])).toEqual([]);
   });
 
-  // KNOWN BUG B-09: the timeout checker selects payments with status 'PENDING'
-  // (PaymentRepository.findPendingPaymentsPastDeadline) but submitPayment
-  // creates receipt-bearing payments as 'SUCCESS'. No code path ever sets a
-  // payment to 'PENDING', so approval timeouts can never fire.
-  describe('approval timeout', () => {
-    const noFake = [
-      'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame',
-      'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'setImmediate',
-      'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout',
-    ] as const;
-
-    beforeEach(() => jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00Z'), doNotFake: [...noFake] }));
-    afterEach(() => jest.useRealTimers());
-
-    async function submitReceipt(): Promise<string> {
-      h.reset(FUZZ.seed, 0);
-      const created = await h.http().post('/subscriptions').set(authHeaders(USERS.mechanicA)).send({ planId: 'plan_mech_pro' });
+  it('keeps a submitted payment pending and permits approval after 24 hours', async () => {
+    h.reset(FUZZ.seed, 0);
+    jest.useFakeTimers({
+      now: new Date('2026-01-01T08:00:00Z'),
+      doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+    });
+    try {
+      const mechanic = authHeaders(USERS.mechanicA);
+      const created = await h.http().post('/subscriptions').set(mechanic).send({ planId: 'plan_mech_pro' });
       const id = created.body.data.id as string;
-      await h
-        .http()
+      const submitted = await h.http()
         .post(`/subscriptions/${id}/payment`)
-        .set(authHeaders(USERS.mechanicA))
+        .set(mechanic)
         .attach('receipt', VALID_RECEIPT, { filename: 'r.jpg', contentType: 'image/jpeg' });
-      return id;
-    }
+      expect(submitted.status).toBe(201);
+      expect(submitted.body.data.payment).not.toHaveProperty('approvalDeadline');
+      expect([...h.payments.docs.values()][0]).not.toHaveProperty('approvalDeadline');
+      expect(submitted.body.data.payment.paidAt).toBe('2026-01-01');
+      expect([...h.payments.docs.values()][0].paidAt).toEqual(new Date('2026-01-01T00:00:00.000Z'));
 
-    const runChecker = () =>
-      (h.paymentService as unknown as { checkTimeouts(): Promise<void> }).checkTimeouts();
+      jest.setSystemTime(new Date('2026-01-03T08:00:00Z'));
+      const current = await h.http().get('/subscriptions/me').set(mechanic);
+      expect(current.body.data.status).toBe('PENDING');
+      expect(h.rabbit.ofType('payment.approval.timeout')).toHaveLength(0);
 
-    it('[B-09] a submitted payment that is never approved expires after the deadline', async () => {
-      const id = await submitReceipt();
-      jest.setSystemTime(new Date('2026-01-03T00:00:00Z')); // > 24h later
-      await runChecker();
-
-      const sub = [...h.subs.docs.values()].find((d) => String(d.id) === id);
-      expect(sub?.status).toBe('EXPIRED');
-      expect(h.rabbit.ofType('payment.approval.timeout')).toHaveLength(1);
-    });
-
-    it('the checker itself is correct once a payment IS in PENDING past its deadline (white-box seed)', async () => {
-      const id = await submitReceipt();
-      const payment = [...h.payments.docs.values()][0];
-      payment.status = 'PENDING'; // the state the checker expects but nothing produces
-      jest.setSystemTime(new Date('2026-01-03T00:00:00Z'));
-      await runChecker();
-
-      const sub = [...h.subs.docs.values()].find((d) => String(d.id) === id);
-      expect(sub?.status).toBe('EXPIRED');
-      expect(sub?.state).toBe('EXPIRED');
-      expect(h.rabbit.ofType('payment.approval.timeout')).toHaveLength(1);
-      expect(h.rabbit.ofType('subscription.expired')).toHaveLength(1);
-      expectInvariants(h, 'after timeout', undefined, ['H4']);
+      const approved = await h.http().post(`/admin/subscriptions/${id}/approve`).set(adminHeaders).send({});
+      expect(approved.status).toBe(201);
+      expect(approved.body.data.subscription.status).toBe('ACTIVE');
+      expect(approved.body.data.payment.paidAt).toBe('2026-01-03');
+      expect([...h.payments.docs.values()][0].paidAt).toEqual(new Date('2026-01-03T00:00:00.000Z'));
+      expect([...h.transactions.docs.values()][0].paidAt).toEqual(new Date('2026-01-03T00:00:00.000Z'));
       expectEventContract(h);
-    });
-
-    it('the checker leaves not-yet-due payments alone', async () => {
-      const id = await submitReceipt();
-      [...h.payments.docs.values()][0].status = 'PENDING';
-      jest.setSystemTime(new Date('2026-01-01T12:00:00Z')); // 12h < 24h
-      await runChecker();
-      const sub = [...h.subs.docs.values()].find((d) => String(d.id) === id);
-      expect(sub?.status).toBe('PENDING');
-    });
-
-    it('running the checker repeatedly expires and notifies exactly once', async () => {
-      await submitReceipt();
-      [...h.payments.docs.values()][0].status = 'PENDING';
-      jest.setSystemTime(new Date('2026-01-03T00:00:00Z'));
-      for (let i = 0; i < 5; i += 1) {
-        await runChecker();
-      }
-      expect(h.rabbit.ofType('payment.approval.timeout')).toHaveLength(1);
-    });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

@@ -89,9 +89,6 @@ export class SubscriptionDto {
   @ApiPropertyOptional()
   receiptUrl?: string;
 
-  @ApiPropertyOptional()
-  approvalDeadline?: string;
-
   @ApiProperty()
   createdAt: string;
 

@@ -58,7 +58,7 @@ test/fuzz/
     knownBug.ts           it.failing / it switch for [B-xx] pins
   auth/identity           user-context + IDOR + admin/transaction exposure
   http/inputs             body / query / header / path / content-type fuzzing
-  subscription/lifecycle  model-based state-machine fuzzing + approval timeout
+  subscription/lifecycle  model-based state-machine fuzzing and approval of older pending payments
   subscription/idempotency  1, 2, 10, 100 repeats
   billing/events          RabbitMQ billing-event consumer fuzzing
   concurrency/race        seeded-interleaving race fuzzing
@@ -229,7 +229,7 @@ written against the broken code, where they failed for exactly the stated reason
 | B-06 | No input validation: missing body, wrong content-type, non-string `planId`, hostile `adminId.toString` → **500**. | `planId` is validated as a string (service + plan lookup); the admin id no longer comes from the body. | `http/inputs` |
 | B-07 | A non-string `adminId` was persisted as `approvedBy`. | Body `adminId` removed (see B-04). | `http/inputs` |
 | B-08 | Changing the plan left the transaction on the old plan: Free → Pro paid **0**. | The plan change updates the transaction's plan, amount and currency. | `subscription/lifecycle` |
-| B-09 | The approval timeout could never fire (checker selects `PENDING` payments; submit created `SUCCESS`). | Receipt payments are created `PENDING`. | `subscription/lifecycle` (approval timeout) |
+| B-09 | The old approval timeout could never fire for payments created as `SUCCESS`. | Receipt payments are created `PENDING` and stay pending until an admin decides. | `subscription/lifecycle` |
 | B-10 | A non-JSON RabbitMQ message (or a synchronously throwing handler) escaped the consume callback: never acked/nacked, uncaught exception. | Parse and handler call run inside the promise chain → `nack`. | `integrations/clients` |
 | B-11 | The billing consumer persisted unvalidated fields: an Invalid Date made every later read of the subscription 500; negative/object `tokenBalance`; bad `tier`/`planId`. | Strict event validation; malformed events are nacked, nothing is written. | `billing/events` |
 | B-12 | An event `subscriptionId` operator object was applied to an arbitrary subscription. | Must be a 24-hex string. | `billing/events` |

@@ -252,7 +252,6 @@ export class SubscriptionService {
       deepLink: plan.deepLink,
       paymentId: payment?.id,
       receiptUrl: payment?.receiptUrl,
-      approvalDeadline: payment?.approvalDeadline,
     };
   }
 

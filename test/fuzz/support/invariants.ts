@@ -271,7 +271,6 @@ const EVENT_SCHEMAS: Record<string, Record<string, (v: unknown) => boolean>> = {
     amount: finiteNonNegative,
     currency: nonEmptyString,
     submittedAt: isoString,
-    approvalDeadline: isoString,
   },
   'subscription.expired': {
     eventId: nonEmptyString,
@@ -287,14 +286,6 @@ const EVENT_SCHEMAS: Record<string, Record<string, (v: unknown) => boolean>> = {
     amount: finiteNonNegative,
     currency: nonEmptyString,
     requestedAt: isoString,
-    deadline: isoString,
-  },
-  'payment.approval.timeout': {
-    paymentId: nonEmptyString,
-    subscriptionId: nonEmptyString,
-    userId: nonEmptyString,
-    expiredAt: isoString,
-    reason: nonEmptyString,
   },
 };
 
