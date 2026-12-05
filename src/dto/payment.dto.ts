@@ -26,9 +26,6 @@ export class PaymentTransactionDto {
   @ApiPropertyOptional()
   receiptKey?: string;
 
-  @ApiPropertyOptional()
-  approvalDeadline?: string;
-
   @ApiProperty()
   status: PaymentStatus;
 
@@ -87,18 +84,4 @@ export class PaymentApprovalRequestedEventDto {
   currency: string;
   status: PaymentStatus;
   requestedAt: string;
-  deadline: string;
-}
-
-export class PaymentApprovalTimeoutEventDto {
-  eventType: 'payment.approval.timeout';
-  paymentId: string;
-  subscriptionId: string;
-  userId: string;
-  amount: number;
-  currency: string;
-  requestedAt: string;
-  deadline: string;
-  expiredAt: string;
-  reason: string;
 }

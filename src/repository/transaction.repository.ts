@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { toIsoTimestamp, toUtcMidnight } from '../utils/response.util';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
 import { ObjectId } from 'mongodb';
@@ -64,7 +65,7 @@ export class TransactionRepository {
 
     const updated = this.transactionRepository.merge(transaction, {
       status,
-      paidAt,
+      paidAt: toUtcMidnight(paidAt),
       transactionHash: resolvedHash,
     });
 
@@ -99,7 +100,7 @@ export class TransactionRepository {
       currency: transaction.currency,
       status: transaction.status,
       transactionHash: transaction.transactionHash,
-      paidAt: this.toOptionalISOString(transaction.paidAt),
+      paidAt: toIsoTimestamp(transaction.paidAt),
       createdAt: this.toISOString(transaction.createdAt),
     };
   }
@@ -119,9 +120,5 @@ export class TransactionRepository {
 
   private toISOString(value: Date | undefined): string {
     return (value ?? new Date()).toISOString();
-  }
-
-  private toOptionalISOString(value: Date | undefined): string | undefined {
-    return value ? value.toISOString() : undefined;
   }
 }

@@ -43,8 +43,7 @@ export class SubscriptionApprovedEventDto {
  * Fired immediately after a user submits a payment receipt and the
  * subscription moves into PAYMENT_PENDING_APPROVAL. Downstream consumers
  * (e.g. notification service) should notify the user their payment is
- * waiting on admin approval, and that it will auto-expire if not approved
- * by approvalDeadline.
+ * waiting on admin approval.
  */
 export class SubscriptionPendingApprovalEventDto {
   eventType: Extract<SubscriptionEventType, 'subscription.pending_approval'>;
@@ -56,7 +55,6 @@ export class SubscriptionPendingApprovalEventDto {
   amount: number;
   currency: string;
   submittedAt: string;
-  approvalDeadline: string;
 }
 
 /**

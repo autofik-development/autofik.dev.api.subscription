@@ -6,6 +6,7 @@ import { MongoRepository } from 'typeorm';
 import { PaymentTransactionEntity } from '../entities/payment.entity';
 import { PaymentTransactionDto } from '../dto';
 import { BillingState, PaymentStatus } from '../enum';
+import { toIsoTimestamp, toUtcMidnight } from '../utils/response.util';
 
 @Injectable()
 export class PaymentRepository {
@@ -22,7 +23,6 @@ export class PaymentRepository {
     transactionHash?: string;
     receiptUrl?: string;
     receiptKey?: string;
-    approvalDeadline?: Date;
     status: PaymentStatus;
     billingState: BillingState;
     paidAt?: Date;
@@ -35,10 +35,9 @@ export class PaymentRepository {
       transactionHash: input.transactionHash ?? randomUUID(),
       receiptUrl: input.receiptUrl,
       receiptKey: input.receiptKey,
-      approvalDeadline: input.approvalDeadline,
       status: input.status,
       billingState: input.billingState,
-      paidAt: input.paidAt,
+      paidAt: toUtcMidnight(input.paidAt),
     });
 
     const saved = await this.paymentRepository.save(payment);
@@ -112,42 +111,12 @@ export class PaymentRepository {
       return undefined;
     }
 
-    const updated = this.paymentRepository.merge(payment, { status, paidAt });
-    const saved = await this.paymentRepository.save(updated);
-    return this.toPayment(saved);
-  }
-
-  async updatePaymentApproval(
-    id: string,
-    input: {
-      status?: PaymentStatus;
-      approvalDeadline?: Date;
-    },
-  ): Promise<PaymentTransactionDto | undefined> {
-    const payment = await this.paymentRepository.findOneBy(
-      this.byObjectId<PaymentTransactionEntity>(id),
-    );
-
-    if (!payment) {
-      return undefined;
-    }
-
-    const updated = this.paymentRepository.merge(payment, input);
-    const saved = await this.paymentRepository.save(updated);
-    return this.toPayment(saved);
-  }
-
-  async findPendingPaymentsPastDeadline(
-    now: Date,
-  ): Promise<PaymentTransactionDto[]> {
-    const payments = await this.paymentRepository.find({
-      where: {
-        status: 'PENDING',
-        approvalDeadline: { $lt: now } as unknown as Date,
-      },
+    const updated = this.paymentRepository.merge(payment, {
+      status,
+      paidAt: toUtcMidnight(paidAt),
     });
-
-    return payments.map((payment) => this.toPayment(payment));
+    const saved = await this.paymentRepository.save(updated);
+    return this.toPayment(saved);
   }
 
   async updateBillingState(
@@ -177,10 +146,9 @@ export class PaymentRepository {
       transactionHash: payment.transactionHash,
       receiptUrl: payment.receiptUrl,
       receiptKey: payment.receiptKey,
-      approvalDeadline: this.toOptionalISOString(payment.approvalDeadline),
       status: payment.status,
       billingState: payment.billingState,
-      paidAt: this.toOptionalISOString(payment.paidAt),
+      paidAt: toIsoTimestamp(payment.paidAt),
       createdAt: this.toISOString(payment.createdAt),
     };
   }
@@ -196,9 +164,5 @@ export class PaymentRepository {
 
   private toISOString(value: Date | undefined): string {
     return (value ?? new Date()).toISOString();
-  }
-
-  private toOptionalISOString(value: Date | undefined): string | undefined {
-    return value ? value.toISOString() : undefined;
   }
 }
