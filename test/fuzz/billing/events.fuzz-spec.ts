@@ -86,6 +86,41 @@ describe('billing event consumer fuzzing [integration fuzz]', () => {
   const deliver = (payload: unknown) => h.rabbit.deliver(BILLING_QUEUE, payload);
   const docOf = (id: string) => [...h.subs.docs.values()].find((d) => String(d.id) === id);
 
+  it.each([false, true])('mirrors Free fallback without resetting a newer balance (early token cut: %s)', async (earlyCut) => {
+    const id = await make('ACTIVE');
+    const previousExpAt = (docOf(id)?.expAt as Date).toISOString();
+    const freePlan = {
+      billingId: '507f1f77bcf86cd799439011',
+      planId: 'plan_mech_free',
+      startAt: previousExpAt,
+      expAt: new Date(Date.parse(previousExpAt) + 365 * 86_400_000).toISOString(),
+      tokenBalance: earlyCut ? 1 : 0,
+    };
+    const event = expired(id, { previousExpAt, freePlan });
+
+    if (earlyCut) {
+      expect(await deliver({
+        eventType: 'billing.tokens_consumed',
+        eventId: 'early-free-cut',
+        subscriptionId: id,
+        billingId: freePlan.billingId,
+        tokenBalance: 0,
+        consumedAt: new Date(Date.parse(previousExpAt) + 1000).toISOString(),
+      })).toBe('acked');
+    }
+
+    expect(await deliver(event)).toBe('acked');
+    expect(await deliver(event)).toBe('acked');
+    expect(await deliver({ ...event, eventId: 'stale-free', freePlan: { ...freePlan, tokenBalance: 100 } })).toBe('acked');
+    expect(docOf(id)).toMatchObject({
+      status: 'ACTIVE',
+      state: 'APPROVED',
+      planId: 'plan_mech_free',
+      tier: 'Free',
+      tokenBalance: 0,
+    });
+  });
+
   /* ------------------------------ malformed payloads ------------------------------ */
 
   it('arbitrary JSON payloads never change state and never hang the consumer', async () => {

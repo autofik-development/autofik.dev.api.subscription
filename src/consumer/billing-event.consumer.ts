@@ -215,6 +215,36 @@ export class BillingEventConsumer implements OnModuleInit {
   ): Promise<void> {
     this.requireIdentifiers(event);
 
+    if (event.freePlan) {
+      const { billingId, planId } = event.freePlan;
+      if (
+        typeof planId !== 'string' || !planId.trim() ||
+        typeof event.userId !== 'string' || !event.userId.trim()
+      ) {
+        throw new InvalidBillingEventError('Free fallback requires a planId and userId');
+      }
+      this.requireObjectId(billingId, 'freePlan.billingId');
+      const previousExpAt = this.requireDate(event.previousExpAt, 'previousExpAt');
+      const startAt = this.requireDate(event.freePlan.startAt, 'freePlan.startAt');
+      const expAt = this.requireDate(event.freePlan.expAt, 'freePlan.expAt');
+      const tokenBalance = this.requireTokenBalance(event.freePlan.tokenBalance);
+      if (expAt <= startAt) {
+        throw new InvalidBillingEventError('Free plan must expire after it starts');
+      }
+      await this.applyOnce(event, () =>
+        this.subscriptionRepository.activateFreeFallback(event.subscriptionId, {
+          userId: event.userId,
+          previousExpAt,
+          billingId,
+          planId,
+          startAt,
+          expAt,
+          tokenBalance,
+        }),
+      );
+      return;
+    }
+
     await this.applyOnce(event, () =>
       this.subscriptionRepository.updateFromBillingEvent(event.subscriptionId, {
         status: 'EXPIRED',
