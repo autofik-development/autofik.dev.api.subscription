@@ -70,6 +70,14 @@ export class SubscriptionExpiredEventDto {
   userId: string;
   state: SubscriptionState;
   expiredAt: string;
+  previousExpAt?: string;
+  freePlan?: {
+    billingId: string;
+    planId: string;
+    startAt: string;
+    expAt: string;
+    tokenBalance: number;
+  };
 }
 
 /**

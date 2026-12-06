@@ -216,13 +216,57 @@ export class SubscriptionRepository {
     );
   }
 
+  async activateFreeFallback(
+    id: string,
+    input: {
+      userId: string;
+      previousExpAt: Date;
+      billingId: string;
+      planId: string;
+      startAt: Date;
+      expAt: Date;
+      tokenBalance: number;
+    },
+  ): Promise<SubscriptionDto | undefined> {
+    const previousPlan = {
+      _id: this.toObjectId(id),
+      userId: input.userId,
+      status: { $in: ['ACTIVE', 'EXPIRED'] },
+      expAt: input.previousExpAt,
+    };
+    const nextPlan = {
+      planId: input.planId,
+      tier: 'Free',
+      status: 'ACTIVE',
+      state: 'APPROVED',
+      startAt: input.startAt,
+      expAt: input.expAt,
+      updatedAt: new Date(),
+    };
+    const result = await this.subscriptionRepository.updateOne(
+      { ...previousPlan, tokenBalanceBillingId: { $ne: input.billingId } },
+      {
+        $set: {
+          ...nextPlan,
+          tokenBalance: input.tokenBalance,
+          tokenBalanceAt: input.startAt,
+          tokenBalanceBillingId: input.billingId,
+        },
+      },
+    );
+    if (!result.matchedCount) {
+      // A token cut for the new billing can reach Subscription before activation.
+      await this.subscriptionRepository.updateOne(
+        { ...previousPlan, tokenBalanceBillingId: input.billingId },
+        { $set: nextPlan },
+      );
+    }
+    return this.findSubscriptionById(id);
+  }
+
   /**
    * Writes only the event's own fields ($set), never a stale copy of the whole
-   * row, so a token cut synced at the same moment is not undone.
-   *
-   * `tokenBalanceAt` is when Billing computed `tokenBalance` (the approval
-   * time). The balance is skipped when a cut synced after that time already
-   * stored a newer one.
+   * row. A token cut newer than the event keeps its balance.
    */
   async updateFromBillingEvent(
     id: string,
