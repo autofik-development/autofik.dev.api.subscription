@@ -6,7 +6,7 @@ import { MongoRepository } from 'typeorm';
 import { PaymentTransactionEntity } from '../entities/payment.entity';
 import { PaymentTransactionDto } from '../dto';
 import { BillingState, PaymentStatus } from '../enum';
-import { toIsoTimestamp, toUtcMidnight } from '../utils/response.util';
+import { toIsoTimestamp } from '../utils/response.util';
 
 @Injectable()
 export class PaymentRepository {
@@ -37,7 +37,7 @@ export class PaymentRepository {
       receiptKey: input.receiptKey,
       status: input.status,
       billingState: input.billingState,
-      paidAt: toUtcMidnight(input.paidAt),
+      paidAt: input.paidAt,
     });
 
     const saved = await this.paymentRepository.save(payment);
@@ -113,7 +113,7 @@ export class PaymentRepository {
 
     const updated = this.paymentRepository.merge(payment, {
       status,
-      paidAt: toUtcMidnight(paidAt),
+      paidAt,
     });
     const saved = await this.paymentRepository.save(updated);
     return this.toPayment(saved);

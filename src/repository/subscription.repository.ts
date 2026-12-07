@@ -25,6 +25,7 @@ export class SubscriptionRepository {
     planId: string;
     tier: PlanTier;
     tokenBalance?: number;
+    freePeriod?: { startAt: Date; expAt: Date };
   }): Promise<SubscriptionDto> {
     const subscription = this.subscriptionRepository.create({
       userId: input.userId,
@@ -32,12 +33,36 @@ export class SubscriptionRepository {
       planId: input.planId,
       tier: input.tier,
       tokenBalance: input.tokenBalance,
-      status: 'DRAFT',
-      state: 'CREATED',
+      status: input.freePeriod ? 'ACTIVE' : 'DRAFT',
+      state: input.freePeriod ? 'APPROVED' : 'CREATED',
+      ...input.freePeriod,
     });
 
     const saved = await this.subscriptionRepository.save(subscription);
     return this.toSubscription(saved);
+  }
+
+  async activateFreeDraft(
+    draft: SubscriptionDto,
+    plan: { id: string; tokenCredit?: number },
+    period: { startAt: Date; expAt: Date },
+  ): Promise<SubscriptionDto | undefined> {
+    const result = await this.subscriptionRepository.updateOne(
+      { _id: this.toObjectId(draft.id), status: 'DRAFT' },
+      {
+        $set: {
+          planId: plan.id,
+          tier: 'Free',
+          tokenBalance: plan.tokenCredit ?? 0,
+          status: 'ACTIVE',
+          state: 'APPROVED',
+          updatedAt: new Date(),
+          ...period,
+        },
+        $unset: { transactionId: '', transactionHash: '' },
+      },
+    );
+    return result.matchedCount ? this.findSubscriptionById(draft.id) : undefined;
   }
 
   async findSubscriptionById(id: string): Promise<SubscriptionDto | undefined> {

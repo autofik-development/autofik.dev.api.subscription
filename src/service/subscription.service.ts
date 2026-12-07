@@ -71,11 +71,11 @@ export class SubscriptionService {
 
   /**
    * One open subscription per user:
-   * - ACTIVE  → 409: renew or change plan go through billing instead.
+   * - ACTIVE  → 409 unless retrying the same Free activation.
    * - PENDING → 409: the payment is waiting for the admin.
    * - DRAFT   → reused with the plan asked for, so pressing "Subscribe" again
    *             never piles up drafts and transactions.
-   * - none (or only EXPIRED / REJECTED / CANCELLED) → a new DRAFT.
+   * - Free plans activate immediately. Paid plans start as DRAFT.
    * A short Redis lock per user stops two creates at the same moment (on any
    * instance) from both passing the check.
    */
@@ -89,7 +89,43 @@ export class SubscriptionService {
       input,
     );
 
-    const lockKey = `subscription:create-lock:${user.id}`;
+    return this.withCreateLock(user.id, async () => {
+      const open =
+        await this.subscriptionRepository.findOpenSubscriptionForUser(user.id);
+      const free = plan.tier === 'Free' && plan.price === 0;
+      if (open?.status === 'ACTIVE' && !this.isFreeActivationRetry(open, plan)) {
+        throw new ConflictException(
+          'You already have an active subscription; renew or change plan instead',
+        );
+      }
+      if (open?.status === 'PENDING') {
+        throw new ConflictException('Your payment is waiting for approval');
+      }
+
+      const base = free
+        ? await this.activateFreePlan(user, plan, open)
+        : open
+          ? await this.applyPlanToDraft(open, plan)
+          : await this.createDraft(user, plan);
+
+      return {
+        ...base,
+        planName: plan.name,
+        planDescription: plan.description,
+        features: planFeatures(plan),
+        amount: plan.price,
+        currency: plan.currency,
+        tokenCredit: plan.tokenCredit,
+        ...(free ? {} : { qrImage: plan.qrImage, deepLink: plan.deepLink }),
+      };
+    });
+  }
+
+  private async withCreateLock(
+    userId: string,
+    work: () => Promise<SubscriptionDto>,
+  ): Promise<SubscriptionDto> {
+    const lockKey = `subscription:create-lock:${userId}`;
     const locked = await this.redisService.setIfAbsent(
       lockKey,
       1,
@@ -102,32 +138,7 @@ export class SubscriptionService {
     }
 
     try {
-      const open =
-        await this.subscriptionRepository.findOpenSubscriptionForUser(user.id);
-      if (open?.status === 'ACTIVE') {
-        throw new ConflictException(
-          'You already have an active subscription; renew or change plan instead',
-        );
-      }
-      if (open?.status === 'PENDING') {
-        throw new ConflictException('Your payment is waiting for approval');
-      }
-
-      const base = open
-        ? await this.applyPlanToDraft(open, plan)
-        : await this.createDraft(user, plan);
-
-      return {
-        ...base,
-        planName: plan.name,
-        planDescription: plan.description,
-        features: planFeatures(plan),
-        amount: plan.price,
-        currency: plan.currency,
-        tokenCredit: plan.tokenCredit,
-        qrImage: plan.qrImage,
-        deepLink: plan.deepLink,
-      };
+      return await work();
     } finally {
       await this.redisService
         .del(lockKey)
@@ -137,6 +148,68 @@ export class SubscriptionService {
           ),
         );
     }
+  }
+
+  private isFreeActivationRetry(subscription: SubscriptionDto, plan: PlanDto): boolean {
+    return plan.tier === 'Free' &&
+      plan.price === 0 &&
+      subscription.status === 'ACTIVE' &&
+      subscription.planId === plan.id &&
+      !subscription.transactionId &&
+      !subscription.approvedBy &&
+      !!subscription.expAt &&
+      Date.parse(subscription.expAt) > Date.now();
+  }
+
+  private async activateFreePlan(
+    user: CurrentUserDto,
+    plan: PlanDto,
+    existing?: SubscriptionDto,
+  ): Promise<SubscriptionDto> {
+    const currency = plan.currency;
+    if (!currency) {
+      throw new BadRequestException('The Free plan must have a currency configured');
+    }
+
+    const startAt = new Date();
+    const period = { startAt, expAt: this.calculateExpiration(startAt, plan.billingCycle) };
+    const subscription = existing?.status === 'ACTIVE'
+      ? existing
+      : existing
+        ? await this.subscriptionRepository.activateFreeDraft(existing, plan, period)
+        : await this.subscriptionRepository.createSubscription({
+            userId: user.id,
+            userRole: user.role,
+            planId: plan.id,
+            tier: plan.tier,
+            tokenBalance: plan.tokenCredit ?? 0,
+            freePeriod: period,
+          });
+
+    if (!subscription?.startAt || !subscription.expAt) {
+      throw new ConflictException('The subscription changed while activating the Free plan');
+    }
+
+    await this.invalidateCache(subscription.id);
+    const event: SubscriptionApprovedEventDto = {
+      eventType: 'subscription.approved',
+      eventId: `free-activation:${subscription.id}`,
+      subscriptionId: subscription.id,
+      userId: subscription.userId,
+      userRole: subscription.userRole,
+      planId: subscription.planId,
+      tier: subscription.tier,
+      state: subscription.state,
+      amount: plan.price,
+      currency,
+      startAt: subscription.startAt,
+      expAt: subscription.expAt,
+      approvedBy: '',
+      approvedAt: subscription.startAt,
+      tokensGranted: plan.tokenCredit ?? 0,
+    };
+    this.rabbitMQService.publish(event.eventType, event);
+    return subscription;
   }
 
   /** A new DRAFT subscription with its transaction, linked together. */
@@ -211,16 +284,23 @@ export class SubscriptionService {
     this.assertObjectId(subscriptionId, 'subscriptionId');
     const planId = this.requirePlanId(input);
 
-    const subscription = await this.getOwnedSubscription(user, subscriptionId);
-    if (subscription.status !== 'DRAFT') {
-      throw new BadRequestException(
-        'Plan can only be changed before payment is submitted',
-      );
-    }
-
     const plan = await this.planService.getVerifiedPlan(planId, user, input);
+    return this.withCreateLock(user.id, async () => {
+      const subscription = await this.getOwnedSubscription(user, subscriptionId);
+      if (this.isFreeActivationRetry(subscription, plan)) {
+        return this.activateFreePlan(user, plan, subscription);
+      }
+      if (subscription.status !== 'DRAFT') {
+        throw new BadRequestException(
+          'Plan can only be changed before payment is submitted',
+        );
+      }
 
-    return this.applyPlanToDraft(subscription, plan);
+      if (plan.tier === 'Free' && plan.price === 0) {
+        return this.activateFreePlan(user, plan, subscription);
+      }
+      return this.applyPlanToDraft(subscription, plan);
+    });
   }
 
   async getCurrentSubscription(
@@ -252,6 +332,7 @@ export class SubscriptionService {
       deepLink: plan.deepLink,
       paymentId: payment?.id,
       receiptUrl: payment?.receiptUrl,
+      paidAt: payment?.paidAt ?? null,
     };
   }
 

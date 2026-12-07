@@ -27,7 +27,7 @@ export class SubscriptionApprovedEventDto {
   state: SubscriptionState;
   amount: number;
   currency: string;
-  transactionId: string;
+  transactionId?: string;
   transactionHash?: string;
   startAt: string;
   expAt: string;

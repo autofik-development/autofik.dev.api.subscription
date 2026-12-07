@@ -43,6 +43,35 @@ describe('idempotency [integration fuzz]', () => {
     return id;
   };
 
+  it('activates a Free signup without a receipt and reuses it on retry', async () => {
+    const subscribe = () =>
+      h.http().post('/subscriptions').set(user).send({ planId: 'plan_mech_free' });
+    const first = await subscribe();
+    const retry = await subscribe();
+
+    expect(first.status).toBe(201);
+    expect(first.body.data).toMatchObject({ status: 'ACTIVE', amount: 0, tier: 'Free' });
+    expect(retry.body.data.id).toBe(first.body.data.id);
+    expect(h.transactions.docs.size).toBe(0);
+    expect(h.payments.docs.size).toBe(0);
+    const events = h.rabbit.ofType('subscription.approved');
+    expect(events).toHaveLength(2);
+    expect(events[1].payload.eventId).toBe(events[0].payload.eventId);
+    expect(events[0].payload).toMatchObject({ amount: 0, currency: 'USD' });
+  });
+
+  it('activates an existing paid draft when the user chooses Free', async () => {
+    const id = await createDraft();
+    const response = await h.http().patch(`/subscriptions/${id}/plan`)
+      .set(user).send({ planId: 'plan_mech_free' });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data).toMatchObject({ id, status: 'ACTIVE', tier: 'Free' });
+    expect(response.body.data.transactionId).toBeUndefined();
+    expect(h.payments.docs.size).toBe(0);
+    expect(h.rabbit.ofType('subscription.approved')).toHaveLength(1);
+  });
+
   it.each(COUNTS)('receipt submission x%i: exactly one succeeds, one payment, one upload, one event', async (n) => {
     const id = await createDraft();
     const statuses: number[] = [];

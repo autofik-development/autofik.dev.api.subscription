@@ -12,6 +12,12 @@ const timestampFields = new Set([
   'startAt',
   'expAt',
   'paidAt',
+  'requestedAt',
+  'expiredAt',
+  'previousExpAt',
+  'submittedAt',
+  'consumedAt',
+  'tokenBalanceAt',
 ]);
 
 function formatResponseDates(value: unknown): unknown {
@@ -28,10 +34,11 @@ function formatResponseDates(value: unknown): unknown {
     Object.entries(value).map(([key, field]) => {
       if (
         timestampFields.has(key) &&
-        typeof field === 'string' &&
-        /^\d{4}-\d{2}-\d{2}(?:$|T)/.test(field)
+        (field instanceof Date ||
+          (typeof field === 'string' &&
+        /^\d{4}-\d{2}-\d{2}(?:$|T)/.test(field)))
       ) {
-        const timestamp = Date.parse(field);
+        const timestamp = field instanceof Date ? field.getTime() : Date.parse(field);
         if (Number.isFinite(timestamp)) {
           return [key, new Date(timestamp).toISOString().slice(0, 19).replace('T', ' ')];
         }
@@ -54,12 +61,4 @@ export function toIsoTimestamp(value?: Date | string | null): string | undefined
   return value instanceof Date
     ? value.toISOString()
     : (value ?? undefined);
-}
-
-/** Store a calendar date as a MongoDB Date at midnight UTC. */
-export function toUtcMidnight(value?: Date): Date | undefined {
-  if (!value) return undefined;
-  const date = new Date(value);
-  date.setUTCHours(0, 0, 0, 0);
-  return date;
 }

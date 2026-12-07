@@ -285,7 +285,7 @@ export class MemoryMongoRepository {
   /** Atomic single-document update: match + apply happen in one synchronous step. */
   async updateOne(
     where: Doc,
-    update: { $set: Doc },
+    update: { $set: Doc; $unset?: Doc },
   ): Promise<{ matchedCount: number; modifiedCount: number }> {
     this.faults.hit(`${this.name}.save`);
     await this.scheduler.tick();
@@ -297,6 +297,9 @@ export class MemoryMongoRepository {
           if (value !== undefined) {
             next[field] = value;
           }
+        }
+        for (const field of Object.keys(update.$unset ?? {})) {
+          delete next[field];
         }
         this.docs.set(key, next);
         return { matchedCount: 1, modifiedCount: 1 };
