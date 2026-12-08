@@ -21,7 +21,7 @@ import {
   SubscriptionApprovedEventDto,
   SubscriptionExpiredEventDto,
 } from '../dto';
-import { RejectionReason } from '../enum';
+import { RejectionReason, roleGroup } from '../enum';
 import { SubscriptionRepository } from '../repository/subscription.repository';
 import { RabbitMQService } from '../utils/rabbitmq.service';
 import { RedisService } from '../utils/redis.service';
@@ -102,7 +102,9 @@ export class SubscriptionService {
         throw new ConflictException('Your payment is waiting for approval');
       }
 
-      const base = free
+      const waitsForProfile =
+        roleGroup(user.role) === 'CUSTOMER' && user.profileVerified !== true;
+      const base = free && (!waitsForProfile || open?.status === 'ACTIVE')
         ? await this.activateFreePlan(user, plan, open)
         : open
           ? await this.applyPlanToDraft(open, plan)
@@ -306,11 +308,30 @@ export class SubscriptionService {
   async getCurrentSubscription(
     user: CurrentUserDto,
   ): Promise<SubscriptionDto & { qrImage?: string; deepLink?: string }> {
-    const subscription =
+    let subscription =
       await this.subscriptionRepository.findLatestSubscriptionForUser(user.id);
 
     if (!subscription) {
       throw new NotFoundException('Current subscription not found');
+    }
+
+    if (
+      user.profileVerified === true &&
+      roleGroup(user.role) === 'CUSTOMER' &&
+      subscription.status === 'DRAFT' &&
+      subscription.tier === 'Free'
+    ) {
+      subscription = await this.withCreateLock(user.id, async () => {
+        const current =
+          await this.subscriptionRepository.findLatestSubscriptionForUser(user.id);
+        if (!current) throw new NotFoundException('Current subscription not found');
+        if (current.status !== 'DRAFT' || current.tier !== 'Free') return current;
+
+        const plan = await this.getPlan(current.planId, user);
+        return plan.tier === 'Free' && plan.price === 0
+          ? this.activateFreePlan(user, plan, current)
+          : current;
+      });
     }
 
     const [plan, payment] = await Promise.all([

@@ -6,6 +6,7 @@ import {
   USERS,
   authHeaders,
   createHarness,
+  validUserContext,
   type Harness,
 } from '../support/harness';
 import { expectEventContract, expectInvariants } from '../support/invariants';
@@ -42,6 +43,41 @@ describe('idempotency [integration fuzz]', () => {
     await receipt(id);
     return id;
   };
+
+  it('activates the selected customer Free plan on the first verified /me read', async () => {
+    const customer = { ...USERS.mechanicA, role: 'user' };
+    const incomplete = { 'user-context': validUserContext(customer, { profileVerify: false }) };
+    h.planApi.plans = [{
+      id: 'customer_free',
+      name: 'Customer Free',
+      role: 'CUSTOMER',
+      tier: 'FREE',
+      price: 0,
+      currency_code: 'usd',
+      billing_cycle: 'yearly',
+      yearly_tokens: 100,
+    }];
+
+    const selection = await h.http().post('/subscriptions').set(incomplete).send({ planId: 'customer_free' });
+    expect(selection.status).toBe(201);
+    expect(selection.body.data.status).toBe('DRAFT');
+    expect((await h.http().get('/subscriptions/me').set(incomplete)).status).toBe(403);
+    expect(h.rabbit.ofType('subscription.approved')).toHaveLength(0);
+
+    const profile = authHeaders(customer);
+    const current = await h.http().get('/subscriptions/me').set(profile);
+    expect(current.status).toBe(200);
+    expect(current.body.data).toMatchObject({
+      id: selection.body.data.id,
+      status: 'ACTIVE',
+      state: 'APPROVED',
+      tokenBalance: 100,
+      paidAt: null,
+    });
+    expect((await h.http().get('/subscriptions/me').set(profile)).status).toBe(200);
+    expect(h.rabbit.ofType('subscription.approved')).toHaveLength(1);
+    expect(h.payments.docs.size).toBe(0);
+  });
 
   it('activates a Free signup without a receipt and reuses it on retry', async () => {
     const subscribe = () =>
