@@ -10,4 +10,6 @@ export class CurrentUserDto {
 
   @ApiPropertyOptional()
   userId?: string;
+
+  profileVerified?: boolean;
 }

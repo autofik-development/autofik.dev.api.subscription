@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { toIsoTimestamp, toUtcMidnight } from '../utils/response.util';
+import { toIsoTimestamp } from '../utils/response.util';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
 import { ObjectId } from 'mongodb';
@@ -65,7 +65,7 @@ export class TransactionRepository {
 
     const updated = this.transactionRepository.merge(transaction, {
       status,
-      paidAt: toUtcMidnight(paidAt),
+      paidAt,
       transactionHash: resolvedHash,
     });
 

@@ -89,6 +89,13 @@ export class SubscriptionDto {
   @ApiPropertyOptional()
   receiptUrl?: string;
 
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: 'Recorded payment time in UTC (YYYY-MM-DD HH:mm:ss)',
+  })
+  paidAt?: string | null;
+
   @ApiProperty()
   createdAt: string;
 

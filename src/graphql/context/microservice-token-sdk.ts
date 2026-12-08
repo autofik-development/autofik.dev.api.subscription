@@ -23,8 +23,8 @@ const INVALID_TOKEN_STATUSES = ['unauth', 'expired', 'failed'];
  *
  * Which SSO endpoint the gateway asks decides what profileVerify means:
  * - POST /subscriptions: verify-token, which carries no profileVerify. The
- *   gateway then sends profileVerify: true, so a customer can subscribe
- *   before the profile is verified (requireProfileVerify: false here).
+ *   gateway can send a default profileVerify value. Creation may save a plan
+ *   selection, but only profile-required routes vouch for profile completion.
  * - every other route: verify-profile, where profileVerify must be true.
  *
  * role is SSO's, else "user", kept as-is (not renamed); TokenStatus is SSO's,
@@ -37,12 +37,14 @@ export class MicroserviceTokenSdk {
     req: Request,
     options: { requireProfileVerify?: boolean } = {},
   ): CurrentUserDto {
-    const user = this.verifiedClaims(req, options.requireProfileVerify ?? true);
+    const profileVerified = options.requireProfileVerify ?? true;
+    const user = this.verifiedClaims(req, profileVerified);
 
     return {
       id: user.uuid,
       userId: user.userId,
       role: this.toUserRole(user.role),
+      profileVerified,
     };
   }
 
@@ -95,7 +97,7 @@ export class MicroserviceTokenSdk {
       throw new UnauthorizedException('Access token is no longer valid');
     }
 
-    if (!user.otpVerify || (requireProfileVerify && !user.profileVerify)) {
+    if (!user.otpVerify || (requireProfileVerify && user.profileVerify !== true)) {
       throw new ForbiddenException('User profile is not fully verified');
     }
 

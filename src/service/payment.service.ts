@@ -94,6 +94,10 @@ export class PaymentService {
       subscription.transactionId,
     );
 
+    if (subscription.tier === 'Free' && transaction.amount === 0) {
+      throw new BadRequestException('Free subscriptions do not require payment');
+    }
+
     const hasReceipt = Boolean(
       receipt || input.receiptUrl || input.receiptKey || input.transactionHash,
     );
