@@ -55,7 +55,7 @@ constructor(
   @ApiHeader(AUTHORIZATION_HEADER)
   @ApiBody({
     description:
-      'Upload a payment receipt (JPEG, PNG, WebP, HEIC/HEIF or PDF, up to 15 MB)',
+      'Upload a payment receipt (JPEG, PNG, WebP, HEIC/HEIF or PDF, up to 5 MB)',
     required: true,
     schema: {
       type: 'object',

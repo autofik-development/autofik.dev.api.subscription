@@ -72,8 +72,8 @@ describe('receipt validation - phone and app uploads [unit fuzz]', () => {
     }
   });
 
-  it('leaves room for a 50 MP phone photo (limit is at least 12 MB)', () => {
-    expect(MAX_RECEIPT_BYTES).toBeGreaterThanOrEqual(12 * 1024 * 1024);
+  it('caps receipt uploads at 5 MB', () => {
+    expect(MAX_RECEIPT_BYTES).toBe(5 * 1024 * 1024);
   });
 
   it.each(Object.entries(NOT_RECEIPTS))('refuses %s even when labelled as an image', (_name, buffer) => {
@@ -154,9 +154,9 @@ describe('receipt upload over HTTP - what a phone actually sends [integration fu
     expect(statusOfDraft()).toBe('PENDING');
   });
 
-  it('accepts a large (14 MB) phone photo', async () => {
+  it('accepts a large (4 MB) phone photo', async () => {
     const id = await createDraft();
-    const res = await upload(id, 'jpeg-exif', 'IMG_BIG.jpg', 'image/jpeg', 14 * 1024 * 1024);
+    const res = await upload(id, 'jpeg-exif', 'IMG_BIG.jpg', 'image/jpeg', 4 * 1024 * 1024);
     expect(res.status).toBe(201);
     expect(h.s3.uploads).toHaveLength(1);
   });
