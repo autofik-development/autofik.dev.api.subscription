@@ -16,7 +16,7 @@ import {
 import { collectViolations } from '../support/invariants';
 import { knownBug } from '../support/knownBug';
 
-// ---- real S3Service on a mocked AWS client (no network) -------------------
+
 const putInputs: Array<Record<string, unknown>> = [];
 jest.mock('@aws-sdk/client-s3', () => ({
   S3Client: class {
@@ -31,6 +31,7 @@ jest.mock('@aws-sdk/client-s3', () => ({
 }));
 
 process.env.S3_BUCKET_NAME = 'fuzz-bucket';
+process.env.S3_REGION = 'us-east-1';
 process.env.S3_FILE_URL = 'https://cdn.fuzz.invalid/files/';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { S3Service } = require('../../../src/utils/s3.service') as typeof import('../../../src/utils/s3.service');
