@@ -16,7 +16,7 @@ import {
 import { collectViolations } from '../support/invariants';
 import { knownBug } from '../support/knownBug';
 
-// ---- real S3Service on a mocked AWS client (no network) -------------------
+
 const putInputs: Array<Record<string, unknown>> = [];
 jest.mock('@aws-sdk/client-s3', () => ({
   S3Client: class {
