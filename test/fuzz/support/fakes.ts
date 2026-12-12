@@ -253,7 +253,7 @@ export class MemoryMongoRepository {
         }
       }
       if (this.hasUpdatedAt) {
-        next.updatedAt = now;
+        next.updatedAt ??= now;
       }
       this.docs.set(key as string, next);
       return clone(next);
@@ -274,7 +274,7 @@ export class MemoryMongoRepository {
     const id = existingId ?? new ObjectId();
     const stored: Doc = { ...entity, id, createdAt: entity.createdAt ?? now };
     if (this.hasUpdatedAt) {
-      stored.updatedAt = now;
+      stored.updatedAt ??= now;
     }
     this.docs.set(id.toHexString(), stored);
     this.insertionSeq += 1;
@@ -348,9 +348,13 @@ export class MemoryMongoRepository {
     if (orderField) {
       const sign = direction === 'DESC' ? -1 : 1;
       rows = rows.sort((a, b) => {
-        const byField = compare(a[orderField], b[orderField]);
-        if (byField !== 0) {
-          return sign * byField;
+        for (const [field, dir] of Object.entries(options.order ?? {})) {
+          const left = a[field];
+          const right = b[field];
+          const byField = left == null || right == null
+            ? Number(left != null) - Number(right != null)
+            : compare(left, right);
+          if (byField !== 0) return dir === 'DESC' ? -byField : byField;
         }
         // Equal timestamps: later insertion is "newer".
         return (

@@ -1,11 +1,9 @@
 import { ObjectId } from 'mongodb';
 import {
   Column,
-  CreateDateColumn,
   Entity,
   Index,
   ObjectIdColumn,
-  UpdateDateColumn,
 } from 'typeorm';
 import type {
   PlanTier,
@@ -16,8 +14,8 @@ import type {
 } from '../enum';
 
 @Entity('subscriptions')
-@Index(['userId', 'createdAt'])
-@Index(['status', 'createdAt'])
+@Index(['userId', 'createdAtMs', 'createdAt'])
+@Index(['status', 'createdAtMs', 'createdAt'])
 export class SubscriptionEntity {
   @ObjectIdColumn()
   id!: ObjectId;
@@ -32,7 +30,10 @@ export class SubscriptionEntity {
   approvedBy?: string;
 
   @Column({ nullable: true })
-  approvedAt?: Date;
+  approvedAt?: string | Date;
+
+  @Column({ nullable: true })
+  approvedAtMs?: number;
 
   @Column()
   userRole!: UserRole;
@@ -51,7 +52,10 @@ export class SubscriptionEntity {
 
   /** When Billing computed the stored tokenBalance (cut time or approval time). */
   @Column({ nullable: true })
-  tokenBalanceAt?: Date;
+  tokenBalanceAt?: string | Date;
+
+  @Column({ nullable: true })
+  tokenBalanceAtMs?: number;
 
   /** The billing whose cut set tokenBalance; null after a renewal / plan change. */
   @Column({ nullable: true })
@@ -61,10 +65,16 @@ export class SubscriptionEntity {
   rejectionReason?: RejectionReason;
 
   @Column({ nullable: true })
-  startAt?: Date;
+  startAt?: string | Date;
 
   @Column({ nullable: true })
-  expAt?: Date;
+  startAtMs?: number;
+
+  @Column({ nullable: true })
+  expAt?: string | Date;
+
+  @Column({ nullable: true })
+  expAtMs?: number;
 
   @Column({ nullable: true })
   transactionHash?: string;
@@ -72,9 +82,15 @@ export class SubscriptionEntity {
   @Column({ nullable: true })
   transactionId?: ObjectId;
 
-  @CreateDateColumn()
-  createdAt!: Date;
+  @Column()
+  createdAt!: string | Date;
 
-  @UpdateDateColumn()
-  updatedAt!: Date;
+  @Column({ nullable: true })
+  createdAtMs?: number;
+
+  @Column()
+  updatedAt!: string | Date;
+
+  @Column({ nullable: true })
+  updatedAtMs?: number;
 }

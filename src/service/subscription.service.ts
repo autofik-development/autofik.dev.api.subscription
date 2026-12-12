@@ -104,6 +104,9 @@ export class SubscriptionService {
 
       const waitsForProfile =
         roleGroup(user.role) === 'CUSTOMER' && user.profileVerified !== true;
+      if (free && waitsForProfile && open?.status !== 'ACTIVE') {
+        await this.assertFreeEligible(user.id);
+      }
       const base = free && (!waitsForProfile || open?.status === 'ACTIVE')
         ? await this.activateFreePlan(user, plan, open)
         : open
@@ -163,11 +166,18 @@ export class SubscriptionService {
       Date.parse(subscription.expAt) > Date.now();
   }
 
+  private async assertFreeEligible(userId: string): Promise<void> {
+    if (await this.subscriptionRepository.hasPaidSubscription(userId)) {
+      throw new BadRequestException('The Free plan is unavailable after a paid subscription.');
+    }
+  }
+
   private async activateFreePlan(
     user: CurrentUserDto,
     plan: PlanDto,
     existing?: SubscriptionDto,
   ): Promise<SubscriptionDto> {
+    await this.assertFreeEligible(user.id);
     const currency = plan.currency;
     if (!currency) {
       throw new BadRequestException('The Free plan must have a currency configured');

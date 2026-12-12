@@ -1,5 +1,5 @@
 import { ObjectId } from 'mongodb';
-import { Column, CreateDateColumn, Entity, ObjectIdColumn } from 'typeorm';
+import { Column, Entity, ObjectIdColumn } from 'typeorm';
 import type { PaymentStatus } from '../enum';
 
 @Entity('transactions')
@@ -29,8 +29,14 @@ export class TransactionEntity {
   transactionHash?: string;
 
   @Column({ nullable: true })
-  paidAt?: Date;
+  paidAt?: string | Date;
 
-  @CreateDateColumn()
-  createdAt!: Date;
+  @Column({ nullable: true })
+  paidAtMs?: number;
+
+  @Column()
+  createdAt!: string | Date;
+
+  @Column({ nullable: true })
+  createdAtMs?: number;
 }

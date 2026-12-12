@@ -444,8 +444,8 @@ describe('subscription lifecycle - model-based fuzzing [integration fuzz]', () =
       expect(submitted.status).toBe(201);
       expect(submitted.body.data.payment).not.toHaveProperty('approvalDeadline');
       expect([...h.payments.docs.values()][0]).not.toHaveProperty('approvalDeadline');
-      expect(submitted.body.data.payment.paidAt).toBe('2026-01-01 00:00:00');
-      expect([...h.payments.docs.values()][0].paidAt).toEqual(new Date('2026-01-01T00:00:00.000Z'));
+      expect(submitted.body.data.payment.paidAt).toBe('2026-01-01 15:00:00');
+      expect([...h.payments.docs.values()][0].paidAt).toBe('2026-01-01 15:00:00');
 
       jest.setSystemTime(new Date('2026-01-03T08:00:00Z'));
       const current = await h.http().get('/subscriptions/me').set(mechanic);
@@ -455,9 +455,9 @@ describe('subscription lifecycle - model-based fuzzing [integration fuzz]', () =
       const approved = await h.http().post(`/admin/subscriptions/${id}/approve`).set(adminHeaders).send({});
       expect(approved.status).toBe(201);
       expect(approved.body.data.subscription.status).toBe('ACTIVE');
-      expect(approved.body.data.payment.paidAt).toBe('2026-01-03 00:00:00');
-      expect([...h.payments.docs.values()][0].paidAt).toEqual(new Date('2026-01-03T00:00:00.000Z'));
-      expect([...h.transactions.docs.values()][0].paidAt).toEqual(new Date('2026-01-03T00:00:00.000Z'));
+      expect(approved.body.data.payment.paidAt).toBe('2026-01-03 15:00:00');
+      expect([...h.payments.docs.values()][0].paidAt).toBe('2026-01-03 15:00:00');
+      expect([...h.transactions.docs.values()][0].paidAt).toBe('2026-01-03 15:00:00');
       expectEventContract(h);
     } finally {
       jest.useRealTimers();

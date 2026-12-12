@@ -92,7 +92,7 @@ export class SubscriptionDto {
   @ApiPropertyOptional({
     type: String,
     nullable: true,
-    description: 'Recorded payment time in UTC (YYYY-MM-DD HH:mm:ss)',
+    description: 'Recorded payment time in Cambodia time (YYYY-MM-DD HH:mm:ss)',
   })
   paidAt?: string | null;
 

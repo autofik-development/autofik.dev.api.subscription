@@ -1,5 +1,5 @@
+import { storeDates, readIso } from '../utils/response.util';
 import { Injectable } from '@nestjs/common';
-import { toIsoTimestamp } from '../utils/response.util';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
 import { ObjectId } from 'mongodb';
@@ -24,6 +24,7 @@ export class TransactionRepository {
     status: PaymentStatus;
   }): Promise<TransactionDto> {
     const transaction = this.transactionRepository.create({
+      ...storeDates({ createdAt: new Date() }),
       subscriptionId: this.toObjectId(input.subscriptionId),
       userId: input.userId,
       planId: input.planId,
@@ -65,7 +66,7 @@ export class TransactionRepository {
 
     const updated = this.transactionRepository.merge(transaction, {
       status,
-      paidAt,
+      ...storeDates({ paidAt }, transaction.createdAt instanceof Date),
       transactionHash: resolvedHash,
     });
 
@@ -100,8 +101,8 @@ export class TransactionRepository {
       currency: transaction.currency,
       status: transaction.status,
       transactionHash: transaction.transactionHash,
-      paidAt: toIsoTimestamp(transaction.paidAt),
-      createdAt: this.toISOString(transaction.createdAt),
+      paidAt: readIso(transaction.paidAt, transaction.paidAtMs),
+      createdAt: readIso(transaction.createdAt, transaction.createdAtMs),
     };
   }
 
@@ -116,9 +117,5 @@ export class TransactionRepository {
 
   private formatStoredId(value: string | ObjectId): string {
     return value instanceof ObjectId ? value.toHexString() : String(value);
-  }
-
-  private toISOString(value: Date | undefined): string {
-    return (value ?? new Date()).toISOString();
   }
 }

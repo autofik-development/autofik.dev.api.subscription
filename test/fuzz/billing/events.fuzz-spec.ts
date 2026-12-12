@@ -1,3 +1,4 @@
+import { readIso, storeDates, parseTimestamp, successResponse } from '../../../src/utils/response.util';
 import { VALID_RECEIPT } from '../support/harness';
 import { adminHeaders } from '../support/harness';
 import { knownBug } from '../support/knownBug';
@@ -86,9 +87,9 @@ describe('billing event consumer fuzzing [integration fuzz]', () => {
   const deliver = (payload: unknown) => h.rabbit.deliver(BILLING_QUEUE, payload);
   const docOf = (id: string) => [...h.subs.docs.values()].find((d) => String(d.id) === id);
 
-  it.each([false, true])('mirrors Free fallback without resetting a newer balance (early token cut: %s)', async (earlyCut) => {
+  it.each([false, true])('expires paid plans without applying a Free fallback (early token cut: %s)', async (earlyCut) => {
     const id = await make('ACTIVE');
-    const previousExpAt = (docOf(id)?.expAt as Date).toISOString();
+    const previousExpAt = new Date((docOf(id)?.expAtMs ?? docOf(id)?.expAt) as number).toISOString();
     const freePlan = {
       billingId: '507f1f77bcf86cd799439011',
       planId: 'plan_mech_free',
@@ -113,12 +114,34 @@ describe('billing event consumer fuzzing [integration fuzz]', () => {
     expect(await deliver(event)).toBe('acked');
     expect(await deliver({ ...event, eventId: 'stale-free', freePlan: { ...freePlan, tokenBalance: 100 } })).toBe('acked');
     expect(docOf(id)).toMatchObject({
-      status: 'ACTIVE',
-      state: 'APPROVED',
-      planId: 'plan_mech_free',
-      tier: 'Free',
-      tokenBalance: 0,
+      status: 'EXPIRED',
+      state: 'EXPIRED',
+      planId: 'plan_mech_pro',
+      tier: 'Pro',
     });
+  });
+
+  it.each(['ACTIVE', 'EXPIRED'] as const)('blocks a return to Free for a %s paid subscription', async status => {
+    const id = await make(status);
+    expect(await deliver(planChanged(id, { tier: 'Free', planId: 'plan_mech_free' }))).toBe('acked');
+    expect(docOf(id)).toMatchObject({ status, tier: 'Pro' });
+    const result = await h.http().post('/subscriptions').set(user).send({ planId: 'plan_mech_free' });
+    expect(result.status).toBe(status === 'ACTIVE' ? 409 : 400);
+    expect(h.subs.docs.size).toBe(1);
+  });
+
+  it('allows a first Free activation', async () => {
+    const id = await make('DRAFT', 'plan_mech_free');
+    expect(docOf(id)).toMatchObject({ status: 'ACTIVE', tier: 'Free' });
+  });
+
+  it('blocks switching a new draft to Free after an expired paid period', async () => {
+    await make('EXPIRED');
+    const draft = await make('DRAFT');
+    const result = await h.http().patch('/subscriptions/' + draft + '/plan')
+      .set(user).send({ planId: 'plan_mech_free' });
+    expect(result.status).toBe(400);
+    expect(docOf(draft)).toMatchObject({ status: 'DRAFT', tier: 'Pro' });
   });
 
   /* ------------------------------ malformed payloads ------------------------------ */
@@ -240,6 +263,16 @@ describe('billing event consumer fuzzing [integration fuzz]', () => {
   });
 
   /* ------------------------------ state-machine guards ------------------------------ */
+
+  it.each(['renewed', 'plan_changed'])('persists the Billing approval pair for %s', async (kind) => {
+    const id = await make('ACTIVE');
+    const build = kind === 'renewed' ? renewed : planChanged;
+    const approval = { approvedBy: 'admin-1', approvedAt: new Date('2026-12-10T15:56:55.432Z') };
+    expect(await deliver(build(id, { approvedBy: approval.approvedBy, approvedAt: approval.approvedAt.toISOString() }))).toBe('acked');
+    expect(docOf(id)).toMatchObject({ approvedBy: 'admin-1', approvedAt: '2026-12-10 22:56:55', approvedAtMs: approval.approvedAt.getTime() });
+    expect(await deliver(build(id, { eventId: 'incomplete', approvedAt: 'invalid' }))).toBe('acked');
+    expect(docOf(id)).toMatchObject({ approvedBy: 'admin-1', approvedAt: '2026-12-10 22:56:55', approvedAtMs: approval.approvedAt.getTime() });
+  });
 
   it.each([
     ['ACTIVE', 'renewed', 'ACTIVE'],
@@ -387,4 +420,18 @@ describe('billing event consumer fuzzing [integration fuzz]', () => {
       fcParams({ numRuns: scaled(60) }),
     );
   });
+});
+
+it.each([
+  ['2026-12-10T15:40:32.000Z', '2026-12-10 22:40:32'],
+  ['2026-12-10T17:00:00.000Z', '2026-12-11 00:00:00'],
+  ['2026-12-11T05:00:00.000Z', '2026-12-11 12:00:00'],
+  ['2026-12-11T07:00:00.000Z', '2026-12-11 14:00:00'],
+  ['2026-12-11T02:09:08.000Z', '2026-12-11 09:09:08'],
+])('round trips %s in Cambodia time', (iso, local) => {
+  const date = new Date(iso);
+  expect(storeDates({ createdAt: date })).toEqual({ createdAt: local, createdAtMs: date.getTime() });
+  expect(parseTimestamp(local).toISOString()).toBe(iso);
+  expect(successResponse({ createdAt: iso }, '', '').data.createdAt).toBe(local);
+  expect(readIso(date)).toBe(iso);
 });

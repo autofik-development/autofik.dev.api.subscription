@@ -1,7 +1,6 @@
 import { ObjectId } from 'mongodb';
 import {
   Column,
-  CreateDateColumn,
   Entity,
   Index,
   ObjectIdColumn,
@@ -9,7 +8,7 @@ import {
 import type { BillingState, PaymentStatus } from '../enum';
 
 @Entity('payment_transactions')
-@Index(['subscriptionId', 'createdAt'])
+@Index(['subscriptionId', 'createdAtMs', 'createdAt'])
 export class PaymentTransactionEntity {
   @ObjectIdColumn()
   id!: ObjectId;
@@ -42,8 +41,14 @@ export class PaymentTransactionEntity {
   billingState!: BillingState;
 
   @Column({ nullable: true })
-  paidAt?: Date;
+  paidAt?: string | Date;
 
-  @CreateDateColumn()
-  createdAt!: Date;
+  @Column({ nullable: true })
+  paidAtMs?: number;
+
+  @Column()
+  createdAt!: string | Date;
+
+  @Column({ nullable: true })
+  createdAtMs?: number;
 }

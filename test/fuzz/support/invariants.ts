@@ -1,3 +1,4 @@
+import { parseTimestamp } from '../../../src/utils/response.util';
 import { ObjectId } from 'mongodb';
 import { isSubscriberRole } from '../../../src/enum';
 import type { Harness } from './harness';
@@ -41,7 +42,7 @@ const REJECTION_REASONS = [
 type Doc = Record<string, unknown>;
 
 const validDate = (value: unknown): boolean =>
-  value instanceof Date && !Number.isNaN(value.getTime());
+  (typeof value === 'string' || value instanceof Date) && !Number.isNaN(parseTimestamp(value).getTime());
 const finiteNonNegative = (value: unknown): boolean =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const hex = (value: unknown): string =>
@@ -118,7 +119,7 @@ export function collectViolations(
         if (!validDate(sub.startAt) || !validDate(sub.expAt)) {
           out.push(`C8 ${label}: ACTIVE without valid startAt/expAt`);
         } else if (
-          (sub.expAt as Date).getTime() <= (sub.startAt as Date).getTime()
+          parseTimestamp(sub.expAt as string) <= parseTimestamp(sub.startAt as string)
         ) {
           out.push(`C8 ${label}: expAt must be after startAt`);
         }

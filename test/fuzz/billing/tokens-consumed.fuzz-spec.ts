@@ -1,3 +1,4 @@
+import { SubscriptionRepository } from '../../../src/repository/subscription.repository';
 import fc from 'fast-check';
 import { FUZZ, fcParams, scaled } from '../support/config';
 import {
@@ -111,6 +112,47 @@ describe('billing.tokens_consumed consumer [integration fuzz]', () => {
     h.rabbit.deliver(BILLING_QUEUE, payload);
   const docOf = (id: string) =>
     [...h.subs.docs.values()].find((d) => String(d.id) === id);
+  it('keeps BSON dates on older subscriptions, payments and transactions', async () => {
+    const id = await make('PENDING');
+    for (const repo of [h.subs, h.payments, h.transactions]) {
+      for (const row of repo.docs.values()) {
+        for (const key of Object.keys(row).filter(k => k.endsWith('AtMs'))) {
+          row[key.slice(0, -2)] = new Date(row[key] as number);
+          delete row[key];
+        }
+      }
+    }
+    const created = docOf(id)?.createdAt;
+    await h.http().post('/admin/subscriptions/' + id + '/approve')
+      .set(adminHeaders).send({}).expect(201);
+    expect(docOf(id)?.approvedAt).toBeInstanceOf(Date);
+    expect([...h.payments.docs.values()][0].paidAt).toBeInstanceOf(Date);
+    expect([...h.transactions.docs.values()][0].paidAt).toBeInstanceOf(Date);
+    await deliver(cut(id, 20, '2026-12-12T07:00:00.123Z'));
+    await deliver(cut(id, 40, '2026-12-12T07:00:00.122Z', { billingId: BILLING_2 }));
+    expect(docOf(id)).toMatchObject({
+      createdAt: created, updatedAt: expect.any(Date), tokenBalance: 20,
+      tokenBalanceAt: new Date('2026-12-12T07:00:00.123Z'),
+    });
+    expect(docOf(id)).not.toHaveProperty('updatedAtMs');
+  });
+
+  it('orders new subscriptions before BSON rows and sorts older rows by date', async () => {
+    const id = await make('PENDING');
+    const fresh = docOf(id)!;
+    expect(typeof fresh.createdAt).toBe('string');
+    const repository = h.app.get(SubscriptionRepository);
+    for (const year of [2021, 2020]) {
+      const old = { ...fresh, createdAt: new Date(year + '-01-01T00:00:00Z') } as Record<string, unknown>;
+      delete old.id;
+      delete old.createdAtMs;
+      await h.subs.save(old);
+    }
+    const rows = await repository.findSubscriptionsByStatus();
+    expect(rows[0].id).toBe(id);
+    expect(rows.slice(1).map(row => row.createdAt.slice(0, 4))).toEqual(['2021', '2020']);
+  });
+
   const processed = (eventId: string) =>
     [...h.processedEvents.docs.values()].filter((d) => d.eventId === eventId);
   const at = (minute: number) =>
@@ -227,7 +269,7 @@ describe('billing.tokens_consumed consumer [integration fuzz]', () => {
       status: 'ACTIVE',
       state: 'APPROVED',
     });
-    expect(docOf(id)?.expAt).toEqual(new Date('2028-01-01T00:00:00.000Z'));
+    expect(docOf(id)?.expAt).toBe('2028-01-01 07:00:00');
   });
 
   it('cuts of one billing delivered in any order and concurrently end at the lowest balance', async () => {
