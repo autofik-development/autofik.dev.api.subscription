@@ -1,3 +1,4 @@
+import { parseTimestamp } from '../../../src/utils/response.util';
 import { adminHeaders } from '../support/harness';
 import { MiddlewareConsumer } from '@nestjs/common';
 import fc from 'fast-check';
@@ -259,7 +260,7 @@ describe('Mongo query semantics under hostile input [integration fuzz]', () => {
       .get('/admin/subscriptions?status=DRAFT')
       .set(adminHeaders);
     const times = (res.body.data as Array<{ createdAt: string }>).map((s) =>
-      Date.parse(s.createdAt),
+      parseTimestamp(s.createdAt).getTime(),
     );
     expect(times).toEqual([...times].sort((a, b) => b - a));
     expect(

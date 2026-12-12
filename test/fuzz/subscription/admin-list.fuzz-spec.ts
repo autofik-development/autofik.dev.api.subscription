@@ -1,3 +1,4 @@
+import { successResponse } from '../../../src/utils/response.util';
 import { Logger } from '@nestjs/common';
 import fc from 'fast-check';
 import { ObjectId } from 'mongodb';
@@ -84,7 +85,7 @@ describe('admin subscription list: plan + latest payment [integration fuzz]', ()
     );
     expect(
       rows.map(({ plan: _plan, payment: _payment, ...row }) => row),
-    ).toEqual(before);
+    ).toEqual(successResponse(before, '', '').data);
   }
 
   /** One list request, with its catalogue reads, payment queries and warnings. */
@@ -192,6 +193,7 @@ describe('admin subscription list: plan + latest payment [integration fuzz]', ()
                 status: 'PENDING',
                 billingState: 'PENDING_APPROVAL',
                 createdAt: new Date(base + minute * 60_000),
+                createdAtMs: base + minute * 60_000,
               });
             }
           }

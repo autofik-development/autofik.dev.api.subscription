@@ -1,7 +1,6 @@
 import { ObjectId } from 'mongodb';
 import {
   Column,
-  CreateDateColumn,
   Entity,
   Index,
   ObjectIdColumn,
@@ -22,6 +21,9 @@ export class ProcessedBillingEventEntity {
   @Column({ nullable: true })
   subscriptionId?: string;
 
-  @CreateDateColumn()
-  createdAt!: Date;
+  @Column()
+  createdAt!: string | Date;
+
+  @Column({ nullable: true })
+  createdAtMs?: number;
 }

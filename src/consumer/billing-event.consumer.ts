@@ -145,6 +145,16 @@ export class BillingEventConsumer implements OnModuleInit {
     }
   }
 
+  private billingApproval(event: SubscriptionRenewedEvent | SubscriptionPlanChangedEvent) {
+    const approvedAt = this.optionalDate(event.approvedAt);
+    const approvedBy = typeof event.approvedBy === 'string' ? event.approvedBy.trim() : '';
+    // Keep the previous approval intact if Billing sends an incomplete pair.
+    return {
+      tokenBalanceAt: approvedAt,
+      ...(approvedAt && approvedBy ? { approvedAt, approvedBy } : {}),
+    };
+  }
+
   private async handleRenewed(event: SubscriptionRenewedEvent): Promise<void> {
     this.requireIdentifiers(event);
     const expAt = this.requireDate(event.expAt, 'expAt');
@@ -163,7 +173,7 @@ export class BillingEventConsumer implements OnModuleInit {
           state: 'APPROVED',
           expAt,
           tokenBalance,
-          tokenBalanceAt: this.optionalDate(event.approvedAt),
+          ...this.billingApproval(event),
         },
       );
     });
@@ -204,7 +214,7 @@ export class BillingEventConsumer implements OnModuleInit {
           state: 'APPROVED',
           expAt,
           tokenBalance,
-          tokenBalanceAt: this.optionalDate(event.approvedAt),
+          ...this.billingApproval(event),
         },
       );
     });

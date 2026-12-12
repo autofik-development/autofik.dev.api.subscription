@@ -1,3 +1,4 @@
+import { storeDates } from '../utils/response.util';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { MongoRepository } from 'typeorm';
@@ -24,7 +25,7 @@ export class ProcessedBillingEventRepository {
     subscriptionId?: string;
   }): Promise<boolean> {
     try {
-      const record = this.processedBillingEventRepository.create(input);
+      const record = this.processedBillingEventRepository.create({ ...input, ...storeDates({ createdAt: new Date() }) });
       await this.processedBillingEventRepository.save(record);
       return true;
     } catch (error) {

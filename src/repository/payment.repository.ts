@@ -1,3 +1,4 @@
+import { storeDates, readIso } from '../utils/response.util';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
@@ -6,7 +7,6 @@ import { MongoRepository } from 'typeorm';
 import { PaymentTransactionEntity } from '../entities/payment.entity';
 import { PaymentTransactionDto } from '../dto';
 import { BillingState, PaymentStatus } from '../enum';
-import { toIsoTimestamp } from '../utils/response.util';
 
 @Injectable()
 export class PaymentRepository {
@@ -28,6 +28,7 @@ export class PaymentRepository {
     paidAt?: Date;
   }): Promise<PaymentTransactionDto> {
     const payment = this.paymentRepository.create({
+      ...storeDates({ createdAt: new Date() }),
       subscriptionId: this.toObjectId(input.subscriptionId),
       userId: input.userId,
       amount: input.amount,
@@ -37,7 +38,7 @@ export class PaymentRepository {
       receiptKey: input.receiptKey,
       status: input.status,
       billingState: input.billingState,
-      paidAt: input.paidAt,
+      ...storeDates({ paidAt: input.paidAt }),
     });
 
     const saved = await this.paymentRepository.save(payment);
@@ -59,7 +60,7 @@ export class PaymentRepository {
   ): Promise<PaymentTransactionDto | undefined> {
     const [latest] = await this.paymentRepository.find({
       where: { subscriptionId: this.toObjectId(subscriptionId) },
-      order: { createdAt: 'DESC' },
+      order: { createdAtMs: 'DESC', createdAt: 'DESC' },
       take: 1,
     });
 
@@ -84,7 +85,7 @@ export class PaymentRepository {
 
     const payments = await this.paymentRepository.find({
       where: { subscriptionId: { $in: objectIds } as unknown as ObjectId },
-      order: { createdAt: 'DESC' },
+      order: { createdAtMs: 'DESC', createdAt: 'DESC' },
     });
 
     // Newest first, so the first payment seen for a subscription is its latest.
@@ -113,7 +114,7 @@ export class PaymentRepository {
 
     const updated = this.paymentRepository.merge(payment, {
       status,
-      paidAt,
+      ...storeDates({ paidAt }, payment.createdAt instanceof Date),
     });
     const saved = await this.paymentRepository.save(updated);
     return this.toPayment(saved);
@@ -148,8 +149,8 @@ export class PaymentRepository {
       receiptKey: payment.receiptKey,
       status: payment.status,
       billingState: payment.billingState,
-      paidAt: toIsoTimestamp(payment.paidAt),
-      createdAt: this.toISOString(payment.createdAt),
+      paidAt: readIso(payment.paidAt, payment.paidAtMs),
+      createdAt: readIso(payment.createdAt, payment.createdAtMs),
     };
   }
 
@@ -160,9 +161,5 @@ export class PaymentRepository {
   private byObjectId<T>(id: string | ObjectId): Partial<T> {
     const objectId = typeof id === 'string' ? this.toObjectId(id) : id;
     return { _id: objectId } as unknown as Partial<T>;
-  }
-
-  private toISOString(value: Date | undefined): string {
-    return (value ?? new Date()).toISOString();
   }
 }

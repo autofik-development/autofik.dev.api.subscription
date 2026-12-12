@@ -1,3 +1,4 @@
+import { storeDates, readIso } from '../utils/response.util';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { MongoRepository } from 'typeorm';
@@ -28,6 +29,7 @@ export class SubscriptionRepository {
     freePeriod?: { startAt: Date; expAt: Date };
   }): Promise<SubscriptionDto> {
     const subscription = this.subscriptionRepository.create({
+      ...storeDates({ createdAt: new Date() }),
       userId: input.userId,
       userRole: input.userRole,
       planId: input.planId,
@@ -35,11 +37,17 @@ export class SubscriptionRepository {
       tokenBalance: input.tokenBalance,
       status: input.freePeriod ? 'ACTIVE' : 'DRAFT',
       state: input.freePeriod ? 'APPROVED' : 'CREATED',
-      ...input.freePeriod,
+      ...storeDates({ ...input.freePeriod, updatedAt: new Date() }),
     });
 
     const saved = await this.subscriptionRepository.save(subscription);
     return this.toSubscription(saved);
+  }
+
+  // Creation format is immutable. Keep BSON dates on pre-rollout documents.
+  private async usesLegacyDates(id: string): Promise<boolean> {
+    const row = await this.findSubscriptionEntityById(id);
+    return row?.createdAt instanceof Date;
   }
 
   async activateFreeDraft(
@@ -56,8 +64,7 @@ export class SubscriptionRepository {
           tokenBalance: plan.tokenCredit ?? 0,
           status: 'ACTIVE',
           state: 'APPROVED',
-          updatedAt: new Date(),
-          ...period,
+          ...storeDates({ ...period, updatedAt: new Date() }, await this.usesLegacyDates(draft.id)),
         },
         $unset: { transactionId: '', transactionHash: '' },
       },
@@ -83,12 +90,20 @@ export class SubscriptionRepository {
     return subscription ?? undefined;
   }
 
+  async hasPaidSubscription(userId: string): Promise<boolean> {
+    return !!(await this.subscriptionRepository.findOneBy({
+      userId,
+      status: { $in: ['ACTIVE', 'EXPIRED'] },
+      tier: { $ne: 'Free' },
+    } as unknown as Partial<SubscriptionEntity>));
+  }
+
   async findLatestSubscriptionForUser(
     userId: string,
   ): Promise<SubscriptionDto | undefined> {
     const [latest] = await this.subscriptionRepository.find({
       where: { userId },
-      order: { createdAt: 'DESC' },
+      order: { createdAtMs: 'DESC', createdAt: 'DESC' },
       take: 1,
     });
 
@@ -107,7 +122,7 @@ export class SubscriptionRepository {
         userId,
         status: { $in: ['DRAFT', 'PENDING', 'ACTIVE'] },
       } as unknown as Partial<SubscriptionEntity>,
-      order: { createdAt: 'DESC' },
+      order: { createdAtMs: 'DESC', createdAt: 'DESC' },
       take: 1,
     });
 
@@ -126,6 +141,7 @@ export class SubscriptionRepository {
     }
 
     const updated = this.subscriptionRepository.merge(subscription, {
+      ...storeDates({ updatedAt: new Date() }, subscription.createdAt instanceof Date),
       planId,
       tier,
       ...(tokenBalance !== undefined && { tokenBalance }),
@@ -145,6 +161,7 @@ export class SubscriptionRepository {
     }
 
     const updated = this.subscriptionRepository.merge(subscription, {
+      ...storeDates({ updatedAt: new Date() }, subscription.createdAt instanceof Date),
       transactionId: this.toObjectId(transactionId),
     });
 
@@ -171,7 +188,7 @@ export class SubscriptionRepository {
       return undefined;
     }
 
-    const updated = this.subscriptionRepository.merge(subscription, input);
+    const updated = this.subscriptionRepository.merge(subscription, storeDates({ ...input, updatedAt: new Date() }, subscription.createdAt instanceof Date));
     const saved = await this.subscriptionRepository.save(updated);
     return this.toSubscription(saved);
   }
@@ -200,11 +217,7 @@ export class SubscriptionRepository {
     },
   ): Promise<SubscriptionDto | undefined> {
     const now = new Date();
-    const changes = Object.fromEntries(
-      Object.entries({ ...input, updatedAt: now }).filter(
-        ([, value]) => value !== undefined,
-      ),
-    );
+    const changes = storeDates({ ...input, updatedAt: now }, await this.usesLegacyDates(before.id));
 
     const result = await this.subscriptionRepository.updateOne(
       { _id: this.toObjectId(before.id), status: before.status },
@@ -221,11 +234,11 @@ export class SubscriptionRepository {
       state: input.state,
       approvedBy: input.approvedBy ?? before.approvedBy,
       approvedAt:
-        this.toOptionalISOString(input.approvedAt) ?? before.approvedAt,
+        readIso(input.approvedAt) ?? before.approvedAt,
       tokenBalance: input.tokenBalance ?? before.tokenBalance,
       rejectionReason: input.rejectionReason ?? before.rejectionReason,
-      startAt: this.toOptionalISOString(input.startAt) ?? before.startAt,
-      expAt: this.toOptionalISOString(input.expAt) ?? before.expAt,
+      startAt: readIso(input.startAt) ?? before.startAt,
+      expAt: readIso(input.expAt) ?? before.expAt,
       updatedAt: now.toISOString(),
     };
   }
@@ -253,13 +266,20 @@ export class SubscriptionRepository {
       tokenBalance: number;
     },
   ): Promise<SubscriptionDto | undefined> {
+    const legacy = await this.usesLegacyDates(id);
     const previousPlan = {
       _id: this.toObjectId(id),
       userId: input.userId,
       status: { $in: ['ACTIVE', 'EXPIRED'] },
-      expAt: input.previousExpAt,
+      ...(legacy ? { expAt: input.previousExpAt } : { expAtMs: input.previousExpAt.getTime() }),
     };
-    const nextPlan = {
+    // A delayed fallback event can expire a paid period, never replace it.
+    const expired = await this.subscriptionRepository.updateOne(
+      { ...previousPlan, tier: { $ne: 'Free' } },
+      { $set: { status: 'EXPIRED', state: 'EXPIRED', ...storeDates({ updatedAt: new Date() }, legacy) } },
+    );
+    if (expired.matchedCount) return this.findSubscriptionById(id);
+    const nextPlan = storeDates({
       planId: input.planId,
       tier: 'Free',
       status: 'ACTIVE',
@@ -267,14 +287,14 @@ export class SubscriptionRepository {
       startAt: input.startAt,
       expAt: input.expAt,
       updatedAt: new Date(),
-    };
+    }, legacy);
     const result = await this.subscriptionRepository.updateOne(
-      { ...previousPlan, tokenBalanceBillingId: { $ne: input.billingId } },
+      { ...previousPlan, tier: 'Free', tokenBalanceBillingId: { $ne: input.billingId } },
       {
         $set: {
           ...nextPlan,
           tokenBalance: input.tokenBalance,
-          tokenBalanceAt: input.startAt,
+          ...storeDates({ tokenBalanceAt: input.startAt }, legacy),
           tokenBalanceBillingId: input.billingId,
         },
       },
@@ -282,7 +302,7 @@ export class SubscriptionRepository {
     if (!result.matchedCount) {
       // A token cut for the new billing can reach Subscription before activation.
       await this.subscriptionRepository.updateOne(
-        { ...previousPlan, tokenBalanceBillingId: input.billingId },
+        { ...previousPlan, tier: 'Free', tokenBalanceBillingId: input.billingId },
         { $set: nextPlan },
       );
     }
@@ -301,20 +321,19 @@ export class SubscriptionRepository {
       status?: SubscriptionStatus;
       state?: SubscriptionState;
       expAt?: Date;
+      approvedAt?: Date;
+      approvedBy?: string;
       tokenBalance?: number;
       tokenBalanceAt?: Date;
     },
   ): Promise<SubscriptionDto | undefined> {
     const { tokenBalance, tokenBalanceAt, ...fields } = input;
     const now = new Date();
-    const changes = Object.fromEntries(
-      Object.entries({ ...fields, updatedAt: now }).filter(
-        ([, value]) => value !== undefined,
-      ),
-    );
+    const legacy = await this.usesLegacyDates(id);
+    const changes = storeDates({ ...fields, updatedAt: now }, legacy);
 
     const result = await this.subscriptionRepository.updateOne(
-      { _id: this.toObjectId(id) },
+      { _id: this.toObjectId(id), ...(fields.tier === 'Free' && { tier: 'Free' }) },
       { $set: changes },
     );
     if (!result.matchedCount) {
@@ -326,13 +345,13 @@ export class SubscriptionRepository {
       await this.subscriptionRepository.updateOne(
         {
           _id: this.toObjectId(id),
-          $or: [{ tokenBalanceAt: null }, { tokenBalanceAt: { $lte: at } }],
+          $or: [{ tokenBalanceAt: null }, legacy ? { tokenBalanceAt: { $lte: at } } : { tokenBalanceAtMs: { $lte: at.getTime() } }],
         },
         {
           // A new billing period: later cuts compare with it by time only.
           $set: {
             tokenBalance,
-            tokenBalanceAt: at,
+            ...storeDates({ tokenBalanceAt: at }, legacy),
             tokenBalanceBillingId: null,
           },
         },
@@ -355,6 +374,7 @@ export class SubscriptionRepository {
     id: string,
     input: { tokenBalance: number; billingId: string; at: Date },
   ): Promise<boolean> {
+    const legacy = await this.usesLegacyDates(id);
     const result = await this.subscriptionRepository.updateOne(
       {
         _id: this.toObjectId(id),
@@ -366,16 +386,15 @@ export class SubscriptionRepository {
           },
           {
             tokenBalanceBillingId: { $ne: input.billingId },
-            tokenBalanceAt: { $lt: input.at },
+            ...(legacy ? { tokenBalanceAt: { $lt: input.at } } : { tokenBalanceAtMs: { $lt: input.at.getTime() } }),
           },
         ],
       },
       {
         $set: {
           tokenBalance: input.tokenBalance,
-          tokenBalanceAt: input.at,
+          ...storeDates({ tokenBalanceAt: input.at, updatedAt: new Date() }, legacy),
           tokenBalanceBillingId: input.billingId,
-          updatedAt: new Date(),
         },
       },
     );
@@ -388,7 +407,7 @@ export class SubscriptionRepository {
   ): Promise<SubscriptionDto[]> {
     const subscriptions = await this.subscriptionRepository.find({
       where: status ? { status } : {},
-      order: { createdAt: 'DESC' },
+      order: { createdAtMs: 'DESC', createdAt: 'DESC' },
     });
 
     return subscriptions.map((subscription) =>
@@ -402,19 +421,19 @@ export class SubscriptionRepository {
       userId: subscription.userId,
       planId: this.formatStoredId(subscription.planId),
       approvedBy: subscription.approvedBy,
-      approvedAt: this.toOptionalISOString(subscription.approvedAt),
+      approvedAt: readIso(subscription.approvedAt, subscription.approvedAtMs),
       userRole: subscription.userRole,
       tier: subscription.tier,
       status: subscription.status,
       state: subscription.state,
       tokenBalance: subscription.tokenBalance,
       rejectionReason: subscription.rejectionReason,
-      startAt: this.toOptionalISOString(subscription.startAt),
-      expAt: this.toOptionalISOString(subscription.expAt),
+      startAt: readIso(subscription.startAt, subscription.startAtMs),
+      expAt: readIso(subscription.expAt, subscription.expAtMs),
       transactionHash: subscription.transactionHash,
       transactionId: subscription.transactionId?.toHexString(),
-      createdAt: this.toISOString(subscription.createdAt),
-      updatedAt: this.toISOString(subscription.updatedAt),
+      createdAt: readIso(subscription.createdAt, subscription.createdAtMs),
+      updatedAt: readIso(subscription.updatedAt, subscription.updatedAtMs),
     };
   }
 
@@ -429,13 +448,5 @@ export class SubscriptionRepository {
 
   private formatStoredId(value: string | ObjectId): string {
     return value instanceof ObjectId ? value.toHexString() : String(value);
-  }
-
-  private toISOString(value: Date | undefined): string {
-    return (value ?? new Date()).toISOString();
-  }
-
-  private toOptionalISOString(value: Date | undefined): string | undefined {
-    return value ? value.toISOString() : undefined;
   }
 }
