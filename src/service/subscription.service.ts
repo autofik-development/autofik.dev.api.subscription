@@ -1,3 +1,4 @@
+import { currentSubscription, invalidateCurrent } from '../utils/current-subscription-cache';
 import {
   BadRequestException,
   ConflictException,
@@ -202,7 +203,7 @@ export class SubscriptionService {
       throw new ConflictException('The subscription changed while activating the Free plan');
     }
 
-    await this.invalidateCache(subscription.id);
+    await this.invalidateCache(subscription.id, subscription.userId);
     const event: SubscriptionApprovedEventDto = {
       eventType: 'subscription.approved',
       eventId: `free-activation:${subscription.id}`,
@@ -237,6 +238,7 @@ export class SubscriptionService {
       tokenBalance: plan.tokenCredit,
     });
 
+    await invalidateCurrent(this.redisService, user.id);
     const transaction =
       await this.transactionService.createSubscriptionTransaction({
         subscriptionId: subscription.id,
@@ -284,7 +286,7 @@ export class SubscriptionService {
       throw new NotFoundException(`Subscription with id ${draft.id} not found`);
     }
 
-    await this.invalidateCache(draft.id);
+    await this.invalidateCache(draft.id, draft.userId);
     return updated;
   }
 
@@ -318,6 +320,12 @@ export class SubscriptionService {
   async getCurrentSubscription(
     user: CurrentUserDto,
   ): Promise<SubscriptionDto & { qrImage?: string; deepLink?: string }> {
+    return currentSubscription(this.redisService, user, () =>
+      this.loadCurrentSubscription(user),
+    );
+  }
+
+  private async loadCurrentSubscription(user: CurrentUserDto) {
     let subscription =
       await this.subscriptionRepository.findLatestSubscriptionForUser(user.id);
 
@@ -495,7 +503,7 @@ export class SubscriptionService {
         };
       }
 
-      await this.invalidateCache(activeSubscription.id);
+      await this.invalidateCache(activeSubscription.id, activeSubscription.userId);
 
       this.publishApproved(activeSubscription, detail.plan, updatedTransaction);
     } catch (error) {
@@ -585,7 +593,7 @@ export class SubscriptionService {
           : Promise.resolve<PaymentTransactionDto | undefined>(undefined),
       ]);
 
-      await this.invalidateCache(rejectedSubscription.id);
+      await this.invalidateCache(rejectedSubscription.id, rejectedSubscription.userId);
 
       this.publishRejected(rejectedSubscription, detail.plan, payment);
     } catch (error) {
@@ -646,7 +654,7 @@ export class SubscriptionService {
         ),
       );
 
-    await this.invalidateCache(decided.id);
+    await this.invalidateCache(decided.id, decided.userId);
   }
 
   /**
@@ -823,7 +831,8 @@ export class SubscriptionService {
    * failure here must not turn a committed change into an error response (the
    * atomic status transition keeps a stale copy from enabling a second approve).
    */
-  private async invalidateCache(id: string): Promise<void> {
+  private async invalidateCache(id: string, userId: string): Promise<void> {
+    await invalidateCurrent(this.redisService, userId);
     try {
       await this.redisService.del(this.subscriptionCacheKey(id));
     } catch (error) {

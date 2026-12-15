@@ -245,7 +245,8 @@ export class PlanService implements OnModuleInit, OnModuleDestroy {
   private async getCatalogPlans(): Promise<CatalogPlan[]> {
     // One catalogue for everyone: the key is this service's own, so the cache
     // is no longer split per caller-supplied key (nor named after one).
-    const cached = await this.redisService.get<unknown>(PLANS_CACHE_KEY);
+    const cached = await this.redisService.get<unknown>(PLANS_CACHE_KEY)
+      .catch(() => undefined);
     if (cached) {
       return this.usablePlans(cached);
     }
@@ -320,11 +321,13 @@ export class PlanService implements OnModuleInit, OnModuleDestroy {
       body.data !== null && typeof body.data === 'object' ? body.data : {};
     const plans = this.usablePlans(data.plans ?? body.plans);
 
-    await this.redisService.set(PLANS_CACHE_KEY, plans, PLAN_CACHE_TTL_SECONDS);
+    await this.redisService.set(PLANS_CACHE_KEY, plans, PLAN_CACHE_TTL_SECONDS)
+      .catch(() => this.logger.warn('Could not cache plan catalogue'));
     // An empty answer is cached like any other, but never replaces the last
     // good catalogue.
     if (plans.length > 0) {
-      await this.redisService.set(PLANS_LAST_GOOD_KEY, plans);
+      await this.redisService.set(PLANS_LAST_GOOD_KEY, plans)
+        .catch(() => this.logger.warn('Could not cache last good plans'));
     }
     return plans;
   }

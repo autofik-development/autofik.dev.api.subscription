@@ -1,3 +1,4 @@
+import { invalidateCurrent } from '../utils/current-subscription-cache';
 import {
   BadRequestException,
   ForbiddenException,
@@ -194,6 +195,7 @@ export class PaymentService {
         .catch(() => undefined);
       throw error;
     } finally {
+      await invalidateCurrent(this.redisService, subscription.userId);
       await this.invalidateCache(subscription.id);
     }
   }

@@ -1,3 +1,4 @@
+import { invalidateCurrent } from '../utils/current-subscription-cache';
 import { SpanKind } from '@opentelemetry/api';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import {
@@ -333,6 +334,7 @@ export class BillingEventConsumer implements OnModuleInit {
         return;
       }
 
+      await invalidateCurrent(this.redisService, updated.userId);
       await this.redisService.del(
         this.subscriptionCacheKey(event.subscriptionId),
       );
