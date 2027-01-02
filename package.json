@@ -36,7 +36,7 @@
     "@nestjs/core": "^11.1.28",
     "@nestjs/platform-express": "^11.1.29",
     "@nestjs/swagger": "^11.4.8",
-    "@nestjs/typeorm": "^11.0.1",
+    "@nestjs/typeorm": "^12.0.3",
     "@onesignal/node-onesignal": "^5.18.0",
     "@opentelemetry/api": "1.9.1",
     "@opentelemetry/auto-instrumentations-node": "0.79.0",
